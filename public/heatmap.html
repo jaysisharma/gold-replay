@@ -45,6 +45,13 @@
           <option value="America/New_York">New York</option>
         </select>
       </label>
+      <label id="newsWrap">News
+        <select id="fNews" title="High-impact USD news: jobs report, CPI, PCE, GDP, retail sales, FOMC">
+          <option value="all">All hours</option>
+          <option value="without">Leave out news hours (and the hour after)</option>
+          <option value="only">Only hours with high-impact news</option>
+        </select>
+      </label>
       <label id="acctWrap" class="hidden">Account <select id="fAcct"><option value="">All accounts</option></select></label>
       <label class="check"><input type="checkbox" id="fValues" checked /> Show numbers</label>
     </section>
@@ -81,6 +88,7 @@
         <li><b>Up hours</b> above 50% (blue) closed higher more often than lower; below 50% (red) closed lower more often. Near 50% means no lean. A lean over a few months can easily be chance.</li>
         <li><b>Activity</b> is Dukascopy's tick volume: one broker's activity, not the whole market's volume.</li>
         <li><b>Your trades</b> adds up the dollar result of your closed trades by the hour you entered. Blue made money, red lost money.</li>
+        <li><b>News</b> uses high-impact USD releases (jobs report, CPI, PCE, GDP, retail sales, FOMC). "Leave out news hours" shows how a slot moves on normal days; "Only hours with high-impact news" shows how big the news moves are. The tooltip lists which releases fell in each slot.</li>
         <li>The strip above the grid marks the Asia, London and New York sessions (the same windows the review page uses). Hours with no data are blank. Gold is closed from Friday evening to Sunday evening (New York time), with a daily break around 17:00 New York.</li>
         <li>This describes the past. It shows when gold usually moves, not which way it will go next.</li>
       </ul>
@@ -89,6 +97,7 @@
   <div class="hmtip hidden" id="tip"></div>
 
   <script src="/accounts.js"></script>
+  <script src="/news.js"></script>
   <script src="/heatmap.js"></script>
 </body>
 </html>

@@ -519,20 +519,190 @@
     });
     // While a line is being dragged, show it at the dragged price.
     const lv = (t, key) => (drag && drag.moved && drag.t === t && drag.key === key ? drag.value : t[key]);
+    const editing = dlg && dlg.t; // its stop, target and price are drawn by the preview below
     for (const t of positions()) {
       const pl = floating(t);
       line(t.entry, t.side === 'buy' ? '#2962ff' : '#e0485a', `#${String(t.id).slice(-5)} ${t.side.toUpperCase()} ${t.lots.toFixed(2)}  ${usd(pl, true)}`);
+      if (t === editing) continue;
       const at = (p) => usd((t.side === 'buy' ? p - t.entry : t.entry - p) * t.lots * CONTRACT, true);
       const sl = lv(t, 'sl'), tp = lv(t, 'tp');
       if (sl != null) line(sl, '#f23645', `SL ${fmtP(sl)}  ${at(sl)}`, true);
       if (tp != null) line(tp, '#089981', `TP ${fmtP(tp)}  ${at(tp)}`, true);
     }
     for (const t of pendings()) {
+      if (t === editing) continue;
       const op = lv(t, 'orderPrice'), sl = lv(t, 'sl'), tp = lv(t, 'tp');
       line(op, '#f5a623', `#${String(t.id).slice(-5)} ${ORDER_NAMES[t.orderType].toUpperCase()} ${t.lots.toFixed(2)}  ${fmtP(op)}`, true);
       if (sl != null) line(sl, 'rgba(242,54,69,.6)', `SL ${fmtP(sl)}`, true);
       if (tp != null) line(tp, 'rgba(8,153,129,.6)', `TP ${fmtP(tp)}`, true);
     }
+    drawPreview(line);
+  }
+  // Preview of the order being set up or modified (values from the panel; while dragging, the drag).
+  function previewLevels() {
+    const v = (key, sel) => (drag && drag.pv && drag.moved && drag.key === key ? drag.value : numOrNull(sel)); // boxes follow the drag
+    return { sl: v('sl', '#odSl'), tp: v('tp', '#odTp'), price: v('price', '#odPrice') };
+  }
+  function drawPreview(line) {
+    if (!dlg || !cur()) return;
+    const t = dlg.t, side = pvSide();
+    const lots = Number($('#odLots').value) || 0;
+    const lvls = previewLevels();
+    let entry;
+    if (t && t.status === 'open') entry = t.entry; // the position's own line is already drawn
+    else if (pvPending()) {
+      entry = lvls.price;
+      const name = t ? ORDER_NAMES[t.orderType] : ORDER_NAMES[$('#odType').value];
+      if (entry > 0) line(entry, '#f5a623', `${name.toUpperCase()} ${lots.toFixed(2)}  ${fmtP(entry)}  ⇕ drag`, true);
+    } else {
+      entry = side === 'buy' ? ask() : bid();
+      line(entry, side === 'buy' ? 'rgba(41,98,255,.75)' : 'rgba(224,72,90,.75)', `NEW ${side.toUpperCase()} ${lots.toFixed(2)} @ market  ⇕ drag for SL/TP`, true);
+    }
+    if (!(entry > 0)) return;
+    const money = (p) => (side === 'buy' ? p - entry : entry - p) * lots * CONTRACT;
+    const risk = lvls.sl != null ? -money(lvls.sl) : null;
+    if (lvls.sl != null) line(lvls.sl, '#f23645', `SL ${fmtP(lvls.sl)}  ${usd(money(lvls.sl), true)} (${((-money(lvls.sl) / balance()) * 100).toFixed(2)}%)  ⇕`, true);
+    if (lvls.tp != null) {
+      const rew = money(lvls.tp);
+      line(lvls.tp, '#089981', `TP ${fmtP(lvls.tp)}  ${usd(rew, true)}${risk > 0 ? `  ${(rew / risk).toFixed(2)}R` : ''}  ⇕`, true);
+    }
+  }
+
+  // ---------- Economic news ----------
+  // Scheduled release times (see news.js), as lines on the chart, a countdown in the replay bar
+  // and a News tab. Settings are kept per browser.
+  const GN = window.GRNews;
+  GN.registerOverlay(kc);
+  const newsSet = { impact: localStorage.getItem('termNewsImpact') || 'High', cur: localStorage.getItem('termNewsCur') || 'USD' };
+  let newsSig = '';
+  const newsList = () => GN.filter(GN.all(), { minImpact: newsSet.impact, cur: newsSet.cur });
+  // Lines on the terminal chart are optional (News tab → "Lines on chart"), off by default.
+  let newsOnChart = localStorage.getItem('termNewsChart') === '1';
+  function drawNews(force) {
+    if (force) newsSig = '';
+    if (!newsOnChart) { if (newsSig !== 'off') { GN.clear(chart, 'news'); newsSig = 'off'; } return; }
+    if (!bars.length) return;
+    newsSig = GN.draw(chart, newsList(), { from: bars[0][0], to: bars[bars.length - 1][0] + TF[tf] * MIN, snap: bucket, groupId: 'news', last: newsSig });
+  }
+  GN.attachTooltip(chart, document.getElementById('chart').parentElement, () => (newsOnChart ? newsList() : []),
+    (ts) => [ts, candleStart(ts + 1, TF[tf] * MIN) + TF[tf] * MIN], (t) => fmtTime(t));
+  const fmtIn = (ms) => {
+    const m = Math.max(0, Math.round(ms / MIN));
+    if (m < 60) return `${m}m`;
+    if (m < 48 * 60) return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+    return `${Math.round(m / 1440)}d`;
+  };
+  // Next high-impact USD release after the replay time (always shown, whatever the tab filter).
+  function renderNextNews() {
+    const el = $('#nextNews');
+    if (!el || !cur()) return;
+    const now = nowT();
+    const hi = GN.filter(GN.all(), { minImpact: 'High', cur: 'USD' });
+    const n = GN.next(hi, now);
+    // Just released (last 15 minutes)?
+    const just = GN.between(hi, now - 15 * MIN, now + 1);
+    if (just.length) {
+      el.className = 'nextnews hot';
+      el.textContent = `● ${GN.short(just[just.length - 1])} released ${fmtIn(now - just[just.length - 1].t)} ago`;
+    } else if (n) {
+      const same = GN.between(hi, n.t, n.t + 1).map(GN.short);
+      el.className = `nextnews ${n.t - now <= 30 * MIN ? 'hot' : ''}`;
+      el.textContent = `Next: ${[...new Set(same)].join(' · ')} in ${fmtIn(n.t - now)}`;
+      el.title = `${fmtTime(n.t)} · ${n.title}`;
+    } else {
+      el.className = 'nextnews';
+      el.textContent = '';
+    }
+  }
+  // Calendar day of the replay time in the chosen time zone: [start, end).
+  function localDay(t, shift = 0) {
+    const zone = tz();
+    const off = tzOffset(t, zone);
+    const s0 = Math.floor((t + off) / DAY) * DAY + shift * DAY;
+    const a = s0 - tzOffset(s0 - off, zone), b = s0 + DAY - tzOffset(s0 + DAY - off, zone);
+    return [a, b];
+  }
+  const fmtClock = (t) => new Intl.DateTimeFormat('en-GB', { timeZone: tz(), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(t));
+  const fmtDay = (t) => new Intl.DateTimeFormat('en-GB', { timeZone: tz(), weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(t));
+  // One row per release time and name (CPI m/m, core CPI, CPI y/y… become one "CPI" row).
+  function grouped(list) {
+    const byKey = new Map();
+    for (const e of list) {
+      const k = e.t + '|' + GN.short(e);
+      const g = byKey.get(k);
+      if (!g) byKey.set(k, { ...e, titles: [e.title], items: [e] });
+      else {
+        g.titles.push(e.title); g.items.push(e);
+        if ((GN.RANK[e.impact] ?? 0) > (GN.RANK[g.impact] ?? 0)) g.impact = e.impact;
+      }
+    }
+    return [...byKey.values()];
+  }
+  // Tab label: how many releases are still to come on the replay day ("News · 2").
+  function renderNewsBadge() {
+    const tab = $('.tab[data-tab="news"]');
+    if (!tab || !cur()) return;
+    const now = nowT();
+    const left = grouped(GN.between(newsList(), now + 1, localDay(now)[1])).length;
+    const hot = GN.between(newsList(), now - 15 * MIN, now + 30 * MIN + 1).length > 0;
+    tab.innerHTML = `News${left ? ` <span class="nbadge${hot ? ' hot' : ''}">${left}</span>` : ''}`;
+    tab.title = left ? `${left} release${left === 1 ? '' : 's'} still to come on the replay day` : 'Economic news';
+  }
+  // Bottom News tab: follows the replay day by day as it plays.
+  let newsView = localStorage.getItem('termNewsView') || 'day';
+  function renderNews() {
+    renderNewsBadge();
+    const box = $('#tab-news');
+    if (!box || box.classList.contains('hidden') || !cur()) return;
+    const now = nowT();
+    const [d0, d1] = localDay(now);
+    const range = { day: [d0, d1], week: [d0, localDay(now, 6)[1]], back: [localDay(now, -6)[0], d1] }[newsView] || [d0, d1];
+    const list = grouped(GN.between(newsList(), range[0], range[1]));
+    const nx = list.find((e) => e.t > now);
+    const info = GN.info();
+    const imp = [['High', 'High impact'], ['Medium', '+ Medium'], ['Low', 'All']];
+    const head = `<div class="newsbar">
+      <select id="nwView" class="btn">
+        <option value="day" ${newsView === 'day' ? 'selected' : ''}>Replay day · ${fmtDay(now)}</option>
+        <option value="week" ${newsView === 'week' ? 'selected' : ''}>Replay day + next 6 days</option>
+        <option value="back" ${newsView === 'back' ? 'selected' : ''}>Last 7 days</option>
+      </select>
+      <span class="nseg" id="nwImp">${imp.map(([k, l]) => `<button data-imp="${k}" class="${newsSet.impact === k ? 'on' : ''}">${l}</button>`).join('')}</span>
+      <span class="nseg" id="nwCur"><button data-cur="USD" class="${newsSet.cur === 'USD' ? 'on' : ''}">USD</button><button data-cur="all" class="${newsSet.cur === 'all' ? 'on' : ''}">All currencies</button></span>
+      <label class="nck" title="Draw a dashed line on the terminal chart at each release"><input type="checkbox" id="nwChart" ${newsOnChart ? 'checked' : ''}/> Lines on chart</label>
+      <span class="muted">${info.updated ? `Times in ${esc(tz())}` : 'Calendar not downloaded yet: restart the server.'}</span>
+    </div>`;
+    let lastDay = '';
+    const rows = list.map((e) => {
+      const past = e.t <= now, soon = !past && e.t - now <= 30 * MIN, just = past && now - e.t <= 15 * MIN;
+      const day = fmtDay(e.t);
+      const sep = newsView !== 'day' && day !== lastDay ? `<tr class="daysep"><td colspan="6">${day}</td></tr>` : '';
+      lastDay = day;
+      const fc = [...new Set(e.items.map((x) => x.forecast).filter(Boolean))].join(' / ');
+      const pv = [...new Set(e.items.map((x) => x.previous).filter(Boolean))].join(' / ');
+      return `${sep}<tr class="${past ? 'past' : ''}${e === nx ? ' next' : ''}${soon || just ? ' hot' : ''}">
+        <td>${fmtClock(e.t)}</td><td class="num when">${past ? (just ? `${fmtIn(now - e.t)} ago` : '✓ released') : `in ${fmtIn(e.t - now)}`}</td>
+        <td><i class="dot" style="background:${GN.COLORS[e.impact] || '#787b86'}"></i>${esc(e.impact)}</td><td>${esc(e.cur)}</td>
+        <td title="${esc([...new Set(e.titles)].join(' · '))}"><b>${esc(GN.short(e))}</b> <span class="muted">${esc([...new Set(e.titles)].join(' · '))}</span></td>
+        <td class="num">${fc ? `${esc(fc)} <span class="muted">fc</span>` : ''}${pv ? ` · ${esc(pv)} <span class="muted">prev</span>` : ''}</td></tr>`;
+    }).join('');
+    let empty = '';
+    if (!list.length) {
+      const n = GN.next(newsList(), Math.max(now, range[1] - 1));
+      empty = `<div class="empty">No news ${newsView === 'day' ? 'on the replay day' : 'in this window'} for this filter.${n ? ` Next: <b>${esc(GN.short(n))}</b> ${fmtDay(n.t)}, ${fmtClock(n.t)}.` : ''}</div>`;
+    }
+    box.innerHTML = head + (list.length
+      ? `<table class="tt"><thead><tr><th>Time</th><th>When</th><th>Impact</th><th>Cur</th><th>Event</th><th>Forecast · previous</th></tr></thead><tbody>${rows}</tbody></table>`
+      : empty);
+    const save = () => {
+      localStorage.setItem('termNewsImpact', newsSet.impact);
+      localStorage.setItem('termNewsCur', newsSet.cur);
+      drawNews(true); renderNews();
+    };
+    $('#nwView').onchange = (e) => { newsView = e.target.value; localStorage.setItem('termNewsView', newsView); renderNews(); };
+    $('#nwImp').onclick = (e) => { const b = e.target.closest('[data-imp]'); if (b) { newsSet.impact = b.dataset.imp; save(); } };
+    $('#nwCur').onclick = (e) => { const b = e.target.closest('[data-cur]'); if (b) { newsSet.cur = b.dataset.cur; save(); } };
+    $('#nwChart').onchange = (e) => { newsOnChart = e.target.checked; localStorage.setItem('termNewsChart', newsOnChart ? '1' : '0'); drawNews(true); };
   }
 
   // ---------- Drag lines on the chart ----------
@@ -547,22 +717,38 @@
   function lineAt(y) {
     if (!bars.length || !acct) return null;
     const cands = [];
+    if (dlg) {
+      // The order panel's lines come first.
+      const l = previewLevels();
+      if (l.sl != null) cands.push({ pv: true, key: 'sl', p: l.sl });
+      if (l.tp != null) cands.push({ pv: true, key: 'tp', p: l.tp });
+      if (pvPending() && !(dlg.t && dlg.t.status === 'open')) { if (l.price > 0) cands.push({ pv: true, key: 'price', p: l.price }); }
+      else cands.push({ pv: true, key: 'new', p: pvEntry() });
+    }
     for (const t of positions()) {
+      if (dlg && dlg.t === t) continue; // drawn and dragged as the panel's lines
       if (t.sl != null) cands.push({ t, key: 'sl', p: t.sl });
       if (t.tp != null) cands.push({ t, key: 'tp', p: t.tp });
       cands.push({ t, key: 'new', p: t.entry });
     }
     for (const t of pendings()) {
+      if (dlg && dlg.t === t) continue;
       if (t.sl != null) cands.push({ t, key: 'sl', p: t.sl });
       if (t.tp != null) cands.push({ t, key: 'tp', p: t.tp });
       cands.push({ t, key: 'orderPrice', p: t.orderPrice });
     }
-    let best = null, bd = 5; // pixels
+    let best = null, bd = 5; // pixels; on a tie the earlier (panel) line wins
     for (const c of cands) {
       const d = Math.abs(yOf(c.p) - y);
-      if (d <= bd) { best = c; bd = d; }
+      if (d < bd || (d === bd && !best)) { best = c; bd = d; }
     }
     return best;
+  }
+  // Which line a drag from the panel's entry line becomes: towards a loss = stop, towards a profit = target.
+  function pvNewKey(price) {
+    const side = pvSide();
+    const ref = dlg.t && dlg.t.status === 'open' ? (side === 'buy' ? bid() : ask()) : pvEntry();
+    return (side === 'buy' ? price < ref : price > ref) ? 'sl' : 'tp';
   }
   // Which line a drag from a position's own line becomes, given where the pointer is now.
   function newKey(t, price) {
@@ -575,7 +761,9 @@
     const hit = lineAt(localY(e));
     if (!hit) return;
     e.stopPropagation(); e.preventDefault(); // keep the chart from panning
-    drag = { t: hit.t, key: hit.key, from: hit.key, value: hit.p, y0: localY(e), moved: false };
+    drag = { t: hit.t, pv: !!hit.pv, key: hit.key, from: hit.key, value: hit.p, y0: localY(e), moved: false };
+    // Moving the order price carries its stop and target along (hold Alt to move the price alone).
+    if (hit.pv && hit.key === 'price' && !e.altKey) drag.base = { p: hit.p, sl: numOrNull('#odSl'), tp: numOrNull('#odTp') };
   }, true);
   window.addEventListener('mousemove', (e) => {
     if (drag) {
@@ -583,14 +771,26 @@
       if (!drag.moved && Math.abs(y - drag.y0) < 3) return;
       drag.moved = true;
       drag.value = round2(priceAt(y));
-      if (drag.from === 'new') drag.key = newKey(drag.t, drag.value);
+      if (drag.from === 'new') drag.key = drag.pv ? pvNewKey(drag.value) : newKey(drag.t, drag.value);
+      if (drag.pv && dlg) {
+        // Fill the panel as the line moves.
+        const box = { sl: '#odSl', tp: '#odTp', price: '#odPrice' }[drag.key];
+        if (box) $(box).value = fmtP(drag.value);
+        if (drag.base) {
+          const d = drag.value - drag.base.p;
+          if (drag.base.sl != null) $('#odSl').value = fmtP(drag.base.sl + d);
+          if (drag.base.tp != null) $('#odTp').value = fmtP(drag.base.tp + d);
+        }
+        if (drag.key === 'sl' && $('#odAuto').checked && !dlg.t) sizeByRisk(true);
+        updatePreview();
+      }
       drawLines();
       return;
     }
     if (e.target.closest && e.target.closest('#chart')) {
       const hit = canTrade() && lineAt(localY(e));
       chartEl.classList.toggle('lineHover', !!hit);
-      chartEl.title = hit ? (hit.key === 'new' ? 'Drag to set a stop loss or take profit' : 'Drag to move') : '';
+      chartEl.title = hit ? (hit.key === 'new' ? 'Drag to set a stop loss or take profit' : hit.pv ? 'Drag to set it in the order panel' : 'Drag to move') : '';
     }
   }, true);
   window.addEventListener('mouseup', () => {
@@ -598,12 +798,19 @@
     const d = drag;
     drag = null;
     if (!d.moved || !(d.value > 0) || d.key === 'new') return drawLines();
+    if (d.pv) { // panel lines only fill the panel; Buy / Place / Modify applies them
+      if (dlg && d.key === 'price') syncOrderType();
+      updatePreview(); drawLines();
+      return;
+    }
     const t = d.t;
     const sl = d.key === 'sl' ? d.value : t.sl, tp = d.key === 'tp' ? d.value : t.tp;
     const err = modifyTrade(t, sl, tp, t.status === 'pending' ? (d.key === 'orderPrice' ? d.value : t.orderPrice) : null);
     if (err) { toast(err); drawLines(); }
   }, true);
-  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drag) { drag = null; drawLines(); } }, true);
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && drag) { drag = null; e.stopPropagation(); updatePreview(); drawLines(); }
+  }, true);
 
   const bucket = (t) => candleStart(t, TF[tf] * MIN);
   const toK = (b) => ({ timestamp: b[0], open: b[1], high: b[2], low: b[3], close: b[4], volume: b[5] });
@@ -626,6 +833,8 @@
     chart.setTimezone(tz());
     chart.applyNewData(bars.map(toK));
     chart.scrollToRealTime();
+    if (cur() && document.activeElement !== $('#jumpAt')) $('#jumpAt').value = utcToInput(cur()[0], tz());
+    drawNews(true);
     refresh(true);
   }
 
@@ -814,12 +1023,12 @@
   }
 
   // ---------- Rendering ----------
+  let newsMinute = 0;
   function refresh(full) {
     if (!acct) return;
     const r = cur();
     if (r) {
       $('#mwBid').textContent = fmtP(bid());
-      $('#mwAsk').textContent = fmtP(ask());
       $('#mwSpr').textContent = Math.round(spread() * 100);
       $('#ocBid').textContent = fmtP(bid());
       $('#ocAsk').textContent = fmtP(ask());
@@ -835,19 +1044,22 @@
       $('#mwLo').textContent = fmtP(lo);
       if (pi >= 0) {
         const ch = r[4] - m1[pi][4];
-        $('#mwChg').textContent = `${ch >= 0 ? '+' : ''}${ch.toFixed(2)} (${((ch / m1[pi][4]) * 100).toFixed(2)}%)`;
+        $('#mwChg').textContent = `${ch >= 0 ? '+' : ''}${((ch / m1[pi][4]) * 100).toFixed(2)}%`;
+        $('#mwChg').title = `${ch >= 0 ? '+' : ''}${ch.toFixed(2)} today (since 17:00 New York)`;
         $('#mwChg').className = cls(ch);
       }
-      $('#mwLev').textContent = `1:${acct.lev}`;
-      $('#mwMargin').textContent = usd(A.marginFor(1, r[4], acct.lev));
     }
     drawLines();
+    drawNews();
+    renderNextNews();
     renderSummary();
     renderObjectives();
     renderStatus();
     if (full || !$('#tab-trade').classList.contains('hidden')) renderTrade();
     if (full) { renderHistory(); renderJournal(); fillAccountSelect(); }
-    if (!$('#orderModal').classList.contains('hidden')) updatePreview();
+    if (full || newsMinute !== Math.floor(nowT() / MIN)) { newsMinute = Math.floor(nowT() / MIN); renderNews(); }
+    keepPanelInStep();
+    if (dlg) updatePreview();
   }
 
   function renderSummary() {
@@ -940,32 +1152,32 @@
     const bal = balance(), eq = equity();
     const rows = [];
     const bar = (pct, kind) => `<div class="bar"><i class="${kind || ''}" style="width:${Math.max(0, Math.min(100, pct)).toFixed(1)}%"></i></div>`;
-    const stateTxt = { active: '<span>In progress</span>', failed: '<span class="down">Failed</span>', passed: '<span class="up">Passed</span>' }[acct.status];
-    rows.push(`<div class="state">${esc(A.TYPES[acct.type]?.label || 'Account')} · ${stateTxt}</div>`);
+    const stateTxt = { active: '', failed: '<em class="bad">Failed</em>', passed: '<em class="good">Passed</em>' }[acct.status];
+    const rule = (name, val, pct, kind, tip) => rows.push(`<div class="row" title="${esc(tip || '')}"><div class="lbl"><span>${name}</span><b>${val}</b></div>${bar(pct, kind)}</div>`);
+    rows.push(`<div class="ohead"><span>${esc(A.TYPES[acct.type]?.label || 'Account')}</span>${stateTxt}</div>`);
     if (acct.target > 0) {
       const goal = (acct.start * acct.target) / 100;
       const made = bal - acct.start;
-      rows.push(`<div class="row"><div class="lbl"><span>Profit target ${acct.target}%</span><b class="${cls(made)}">${usd(made, true)} / ${usd(goal)}</b></div>${bar((made / goal) * 100)}</div>`);
+      rule('Target', `<i class="${cls(made)}">${usd(made, true)}</i> / ${usd(goal)}`, (made / goal) * 100, '', `Profit target ${acct.target}%`);
     }
     if (acct.daily > 0) {
       const lim = (acct.start * acct.daily) / 100;
       const ref = acct.day ? acct.day.ref : Math.max(bal, eq);
       const lost = Math.max(0, ref - eq);
       const p = (lost / lim) * 100;
-      rows.push(`<div class="row"><div class="lbl"><span>Daily loss ${acct.daily}%</span><b>${usd(lost)} / ${usd(lim)}</b></div>${bar(p, p > 75 ? 'bad' : 'warn')}<div class="note">Equity must stay above ${usd(ref - lim)} today</div></div>`);
+      rule('Daily loss', `${usd(lost)} / ${usd(lim)}`, p, p > 75 ? 'bad' : 'warn', `Daily loss limit ${acct.daily}%: equity must stay above ${usd(ref - lim)} today`);
     }
     if (acct.max > 0) {
       const lim = (acct.start * acct.max) / 100;
       const lost = Math.max(0, acct.start - eq);
       const p = (lost / lim) * 100;
-      rows.push(`<div class="row"><div class="lbl"><span>Max loss ${acct.max}%</span><b>${usd(lost)} / ${usd(lim)}</b></div>${bar(p, p > 75 ? 'bad' : 'warn')}<div class="note">Equity must stay above ${usd(acct.start - lim)}</div></div>`);
+      rule('Max loss', `${usd(lost)} / ${usd(lim)}`, p, p > 75 ? 'bad' : 'warn', `Max loss ${acct.max}%: equity must stay above ${usd(acct.start - lim)}`);
     }
     if (acct.minDays > 0) {
       const d = tradingDays();
-      rows.push(`<div class="row"><div class="lbl"><span>Min trading days</span><b>${d} / ${acct.minDays}</b></div>${bar((d / acct.minDays) * 100)}</div>`);
+      rule('Trading days', `${d} / ${acct.minDays}`, (d / acct.minDays) * 100, '', 'Minimum trading days');
     }
     if (!(acct.target > 0) && !(acct.daily > 0) && !(acct.max > 0)) rows.push('<div class="note">No rules on this account.</div>');
-    rows.push(`<div class="note">Leverage 1:${acct.lev}${acct.commission ? ` · commission ${usd(acct.commission)}/lot` : ''} · stop out at ${STOP_OUT}% margin level</div>`);
     $('#objectives').innerHTML = rows.join('');
   }
 
@@ -977,12 +1189,17 @@
   }
 
   // ---------- Order dialog ----------
-  let dlg = null; // { mode: 'new' | 'modify', t }
+  // ---------- Order panel (docked on the left; the chart stays usable) ----------
+  // While it is open, the chart shows preview lines for the entry/order price, stop loss and
+  // take profit. Dragging them fills in the boxes; typing a price moves them.
+  let dlg = null; // { mode: 'new' | 'modify', t, side }
+  const panelOpen = () => !!dlg;
   function openOrderDialog(t) {
     if (!cur()) return;
-    dlg = { mode: t ? 'modify' : 'new', t };
+    dlg = { mode: t ? 'modify' : 'new', t, side: t ? t.side : 'buy', status: t ? t.status : null };
     const pend = t && t.status === 'pending';
-    $('#odTitle').textContent = t ? `${pend ? 'Modify order' : 'Modify position'} #${String(t.id).slice(-7)}` : 'New Order';
+    $('#odTitle').textContent = t ? `${pend ? 'Edit order' : 'Edit position'} · ${t.side === 'buy' ? 'Buy' : 'Sell'} ${t.lots.toFixed(2)}` : 'New order';
+    $('#odTitle').title = t ? `#${t.id}` : '';
     $('#odType').disabled = !!t;
     $('#odLots').disabled = !!t;
     $('#odType').value = t ? (t.orderType || 'market') : 'market';
@@ -993,63 +1210,128 @@
     $('#odPart').value = t && !pend ? t.lots.toFixed(2) : '';
     $('#odPartRow').classList.toggle('hidden', !t || pend);
     $('.sizer').classList.toggle('hidden', !!t);
+    $('#odType').classList.toggle('hidden', !!t);
+    $('#odLots').parentElement.classList.toggle('hidden', !!t); // the title shows it
+    $('#orderPanel').classList.remove('hidden');
+    $('#mwSide').classList.add('hidden');
+    $('.mw').scrollTop = 0;
     syncOrderType();
-    $('#orderModal').classList.remove('hidden');
+  }
+  // The trade being modified may have been reloaded (another window saved), filled, closed or undone.
+  function keepPanelInStep() {
+    if (!dlg || !dlg.t) return;
+    const fresh = trades.find((x) => x.id === dlg.t.id);
+    if (!fresh || (fresh.status !== 'open' && fresh.status !== 'pending')) {
+      toast(`#${String(dlg.t.id).slice(-7)} is no longer open, so the order panel closed.`);
+      return closeOrderPanel();
+    }
+    if (fresh.status !== dlg.status) {
+      toast(`#${String(fresh.id).slice(-7)} ${fresh.status === 'open' ? 'was filled' : 'changed'}: the panel now shows the ${fresh.status === 'open' ? 'position' : 'order'}.`);
+      return openOrderDialog(fresh);
+    }
+    dlg.t = fresh;
+  }
+  function closeOrderPanel() {
+    if (!dlg) return;
+    dlg = null;
+    $('#orderPanel').classList.add('hidden');
+    $('#mwSide').classList.remove('hidden');
+    drawLines();
+  }
+  // Side of the order being set up: the trade's, the pending type's, or the Buy/Sell switch.
+  function pvSide() {
+    if (!dlg) return 'buy';
+    if (dlg.t) return dlg.t.side;
+    const type = $('#odType').value;
+    return type === 'market' ? dlg.side : type.startsWith('buy') ? 'buy' : 'sell';
+  }
+  const pvPending = () => (dlg && dlg.t ? dlg.t.status === 'pending' : $('#odType').value !== 'market');
+  // Entry price the stop and target are measured from.
+  function pvEntry() {
+    if (dlg && dlg.t && dlg.t.status === 'open') return dlg.t.entry;
+    if (pvPending()) return Number($('#odPrice').value) || bid();
+    return pvSide() === 'buy' ? ask() : bid();
   }
   function syncOrderType() {
     const type = $('#odType').value;
-    const pend = dlg && dlg.t ? dlg.t.status === 'pending' : type !== 'market';
+    const pend = pvPending();
     $('#odPriceRow').classList.toggle('hidden', !pend);
+    $('#odSideRow').classList.toggle('hidden', !!(dlg && dlg.t) || type !== 'market');
+    $$('#odSideRow button').forEach((b) => b.classList.toggle('on', b.dataset.side === pvSide()));
+    // A new pending order starts a little away from price, on the side its type needs.
+    if (dlg && !dlg.t && pend && document.activeElement !== $('#odPrice')) {
+      const p = Number($('#odPrice').value);
+      const a = ask(), b = bid(), gap = Math.max(1, Math.round(b * 0.0015));
+      const ok = { buy_limit: p < a, buy_stop: p > a, sell_limit: p > b, sell_stop: p < b }[type];
+      if (!ok) $('#odPrice').value = fmtP({ buy_limit: b - gap, buy_stop: a + gap, sell_limit: b + gap, sell_stop: b - gap }[type]);
+    }
     const foot = $('#odFoot');
     if (dlg && dlg.t) {
-      foot.innerHTML = `<div class="grow"></div>${pend ? '<button class="btn danger" data-act="cancel">Delete order</button>' : '<button class="btn danger" data-act="close">Close volume</button>'}<button class="btn primary" data-act="modify">Modify</button>`;
+      foot.innerHTML = `<button class="btn primary" data-act="modify">Save changes</button>${pend ? '<button class="btn ghost" data-act="cancel">Delete order</button>' : '<button class="btn ghost" data-act="close">Close lots</button>'}`;
     } else if (type === 'market') {
-      foot.innerHTML = '<button class="btn sell" data-act="sell">Sell by Market</button><div class="grow"></div><button class="btn buy" data-act="buy">Buy by Market</button>';
+      const side = pvSide();
+      foot.innerHTML = `<button class="btn ${side}" data-act="${side}">${side === 'buy' ? 'Buy' : 'Sell'} ${(Number($('#odLots').value) || 0).toFixed(2)} at market</button>`;
     } else {
-      foot.innerHTML = `<div class="grow"></div><button class="btn primary" data-act="place">Place ${ORDER_NAMES[type]}</button>`;
+      foot.innerHTML = `<button class="btn primary" data-act="place">Place ${ORDER_NAMES[type]}</button>`;
     }
     updatePreview();
+    drawLines();
   }
   const numOrNull = (sel) => { const v = $(sel).value.trim(); return v === '' ? null : Number(v); };
   function updatePreview() {
     if (!dlg || !cur()) return;
     const t = dlg.t;
-    const type = $('#odType').value;
     const lots = Number($('#odLots').value) || 0;
     const sl = numOrNull('#odSl'), tp = numOrNull('#odTp');
-    const pendingType = t ? t.status === 'pending' : type !== 'market';
-    const out = [];
-    // A market order with a stop: show only the side that stop fits (below = buy).
-    const sides = t ? [t.side] : type !== 'market' ? [type.startsWith('buy') ? 'buy' : 'sell'] : sl != null ? [sl < bid() ? 'buy' : 'sell'] : ['buy', 'sell'];
-    for (const side of sides) {
-      const entry = t && t.status === 'open' ? t.entry : pendingType ? Number($('#odPrice').value) : side === 'buy' ? ask() : bid();
-      const margin = A.marginFor(lots, entry, acct.lev);
-      let line = `<b>${side === 'buy' ? 'Buy' : 'Sell'}</b> ${lots.toFixed(2)} @ ${fmtP(entry)} · margin <b>${usd(margin)}</b>`;
-      if (sl != null) {
-        const risk = (side === 'buy' ? entry - sl : sl - entry) * lots * CONTRACT;
-        line += ` · risk <b class="${risk > 0 ? 'down' : ''}">${usd(risk)}</b> (${((risk / balance()) * 100).toFixed(2)}%)`;
-        if (tp != null && risk > 0) {
-          const rew = (side === 'buy' ? tp - entry : entry - tp) * lots * CONTRACT;
-          line += ` · reward <b class="up">${usd(rew)}</b> · R:R <b>1:${(rew / risk).toFixed(2)}</b>`;
-        }
-      } else if (!t || t.status !== 'open') line += ' · <span class="err">no stop loss</span>';
-      out.push(line);
+    const side = pvSide(), entry = pvEntry();
+    const kv = (k, v, c) => `<dt>${k}</dt><dd class="${c || ''}">${v}</dd>`;
+    const out = [kv('Margin', usd(A.marginFor(lots, entry, acct.lev)))];
+    let risk = null;
+    if (sl != null) {
+      risk = (side === 'buy' ? entry - sl : sl - entry) * lots * CONTRACT;
+      out.push(kv('Risk', `${usd(risk)} <small>${((risk / balance()) * 100).toFixed(2)}%</small>`, 'down'));
+    } else if (!t || t.status !== 'open') out.push(kv('Risk', 'no stop', 'muted'));
+    if (tp != null) {
+      const rew = (side === 'buy' ? tp - entry : entry - tp) * lots * CONTRACT;
+      out.push(kv('Reward', usd(rew), 'up'));
+      if (risk > 0) out.push(kv('R:R', `1 : ${(rew / risk).toFixed(2)}`));
     }
-    out.push(`Free margin ${usd(equity() - marginUsed())} · 1 lot = $100 per $1 move · leverage 1:${acct.lev}`);
-    $('#odPreview').innerHTML = out.join('<br>');
+    const err = validStops(side, t && t.status === 'open' ? (side === 'buy' ? bid() : ask()) : entry, sl, tp);
+    $('#odPreview').innerHTML = out.join('') + (err ? `<div class="err">${esc(err)}</div>` : '');
+    // + / ✕ buttons follow whether a level is set.
+    for (const [k, v] of [['Sl', sl], ['Tp', tp]]) {
+      const b = $(`#od${k}Btn`);
+      b.textContent = v == null ? '+' : '✕';
+      b.title = v == null ? `Add a ${k === 'Sl' ? 'stop loss' : 'take profit'} line to drag` : `Remove the ${k === 'Sl' ? 'stop loss' : 'take profit'}`;
+    }
+    const mk = $('#odFoot [data-act=buy], #odFoot [data-act=sell]');
+    if (mk) mk.textContent = `${side === 'buy' ? 'Buy' : 'Sell'} ${lots.toFixed(2)} at market`;
   }
-  function sizeByRisk() {
+  function sizeByRisk(quiet) {
     const sl = numOrNull('#odSl');
-    const type = $('#odType').value;
-    if (sl == null) return toast('Enter a stop loss price first.');
-    const side = type === 'market' ? (sl < bid() ? 'buy' : 'sell') : type.startsWith('buy') ? 'buy' : 'sell';
-    const entry = type === 'market' ? (side === 'buy' ? ask() : bid()) : Number($('#odPrice').value);
-    const dist = Math.abs(entry - sl);
-    if (!(dist > 0)) return toast('The stop loss is at the entry price.');
+    if (sl == null) return quiet ? null : toast('Set a stop loss first (type it, press + SL, or drag from the entry line).');
+    const dist = Math.abs(pvEntry() - sl);
+    if (!(dist > 0)) return quiet ? null : toast('The stop loss is at the entry price.');
     const want = (balance() * (Number($('#odRiskPct').value) || 0)) / 100;
     const lots = Math.max(0.01, Math.floor((want / (dist * CONTRACT)) * 100 + 1e-9) / 100);
     $('#odLots').value = lots.toFixed(2);
     updatePreview();
+  }
+  // + SL / + TP: place a line at the default distance (the chart page's stop/target points).
+  function addLevel(key) {
+    const side = pvSide(), entry = pvEntry();
+    const pts = key === 'sl' ? Number(settings.sl) || 8 : Number(settings.tp) || 16;
+    const down = (key === 'sl') === (side === 'buy');
+    // For an open position, keep it on the valid side of the current price.
+    let ref = entry;
+    if (dlg.t && dlg.t.status === 'open') ref = down ? Math.min(entry, side === 'buy' ? bid() : ask()) : Math.max(entry, side === 'buy' ? bid() : ask());
+    $(key === 'sl' ? '#odSl' : '#odTp').value = fmtP(ref + (down ? -pts : pts));
+    levelChanged(key);
+  }
+  function levelChanged(key) {
+    if (key === 'sl' && $('#odAuto').checked && !(dlg && dlg.t)) sizeByRisk(true);
+    updatePreview();
+    drawLines();
   }
   function orderAction(act) {
     const t = dlg && dlg.t;
@@ -1065,7 +1347,7 @@
       if (se) return toast(se);
       ok = true;
     }
-    if (ok) closeModals();
+    if (ok) closeOrderPanel();
   }
   // Change a position's or order's stops (and an order's price). Returns an error message, or null when done.
   function modifyTrade(t, sl, tp, price) {
@@ -1167,6 +1449,7 @@
     refresh(true);
   }
   function switchAccount(id) {
+    closeOrderPanel();
     stopLive();
     pause();
     rememberCursor(false);
@@ -1181,7 +1464,7 @@
 
   function closeModals() {
     $$('.modal').forEach((m) => m.classList.add('hidden'));
-    dlg = null;
+    closeOrderPanel();
   }
 
   // ---------- Wiring ----------
@@ -1201,12 +1484,26 @@
     $('#adType').onchange = () => fillTypeFields(null);
     $('#adSave').onclick = saveAcctDialog;
     $('#adReset').onclick = resetAccount;
-    $('#btnNewOrder').onclick = () => openOrderDialog(null);
+    $('#btnNewOrder').onclick = () => (dlg && !dlg.t ? closeOrderPanel() : openOrderDialog(null));
+    $('#odClose').onclick = closeOrderPanel;
+    $('#odSideRow').onclick = (e) => { const b = e.target.closest('[data-side]'); if (b && dlg) { dlg.side = b.dataset.side; syncOrderType(); } };
+    for (const k of ['sl', 'tp']) {
+      const box = k === 'sl' ? '#odSl' : '#odTp';
+      $(k === 'sl' ? '#odSlBtn' : '#odTpBtn').onclick = () => {
+        if (numOrNull(box) == null) addLevel(k);
+        else { $(box).value = ''; levelChanged(k); }
+      };
+    }
     $('#ocBuy').onclick = () => marketOrder('buy', $('#ocLots').value);
     $('#ocSell').onclick = () => marketOrder('sell', $('#ocLots').value);
     $('#odType').onchange = syncOrderType;
-    for (const s of ['#odLots', '#odPrice', '#odSl', '#odTp']) $(s).oninput = updatePreview;
-    $('#odSize').onclick = sizeByRisk;
+    $('#odLots').oninput = () => { updatePreview(); drawLines(); };
+    $('#odPrice').oninput = () => { if ($('#odAuto').checked && !(dlg && dlg.t)) sizeByRisk(true); updatePreview(); drawLines(); };
+    $('#odPrice').onchange = syncOrderType;
+    $('#odSl').oninput = () => levelChanged('sl');
+    $('#odTp').oninput = () => levelChanged('tp');
+    $('#odAuto').onchange = () => { if ($('#odAuto').checked) sizeByRisk(numOrNull('#odSl') == null ? false : true); };
+    $('#odRiskPct').oninput = () => { if ($('#odAuto').checked) sizeByRisk(true); };
     $('#odFoot').onclick = (e) => { const b = e.target.closest('[data-act]'); if (b) orderAction(b.dataset.act); };
     $$('[data-close]').forEach((b) => { if (b.tagName === 'BUTTON' && b.closest('.modal')) b.onclick = closeModals; });
     $$('.modal').forEach((m) => m.addEventListener('mousedown', (e) => { if (e.target === m) closeModals(); }));
@@ -1239,8 +1536,8 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') return closeModals();
       if (e.target.closest('input, select, textarea')) return;
-      if (!$('#orderModal').classList.contains('hidden') || !$('#acctModal').classList.contains('hidden')) return;
-      if (e.key === 'F9') { e.preventDefault(); openOrderDialog(null); }
+      if (!$('#acctModal').classList.contains('hidden')) return;
+      if (e.key === 'F9') { e.preventDefault(); $('#btnNewOrder').click(); }
       else if (e.code === 'Space') { e.preventDefault(); play(); }
       else if (e.key === 'ArrowRight' && e.shiftKey) { e.preventDefault(); $('#btnStep').click(); }
       else if (e.key === 'ArrowLeft' && e.shiftKey) { e.preventDefault(); stepBack(); }
@@ -1254,6 +1551,8 @@
   }
 
   async function init() {
+    GN.load().then(() => { drawNews(true); if (acct) refresh(true); });
+    setInterval(() => GN.load().then(() => drawNews(true)), 30 * 60 * 1000);
     try {
       await loadState();
       await loadData();

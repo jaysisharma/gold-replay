@@ -263,3 +263,15 @@ a.tb { color: inherit; text-decoration: none; display: inline-block; }
 #btnPick { color: var(--blue); font-weight: 600; }
 #btnPick.active { background: var(--blue); color: #fff; }
 #chart.picking, #chart.picking * { cursor: crosshair !important; }
+
+/* Economic news tooltip (news.js) */
+.newstip {
+  position: absolute; z-index: 6; pointer-events: none; background: #0b0e15; border: 1px solid var(--line);
+  border-radius: 5px; padding: 6px 8px; font-size: 11px; line-height: 1.45; max-width: 320px; box-shadow: 0 4px 14px rgba(0, 0, 0, .4);
+}
+.newstip.hidden { display: none; }
+.newstip b { display: block; margin-bottom: 3px; font-size: 11px; }
+.newstip .nrow { padding: 1px 0; }
+.newstip .nrow i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+.newstip .ncur { color: var(--muted); }
+.newstip .nx { padding-left: 12px; font-size: 10px; }

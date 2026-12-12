@@ -31,6 +31,11 @@
       <label>Result
         <select id="fResult"><option value="">All</option><option value="win">Wins</option><option value="loss">Losses</option></select>
       </label>
+      <label>News
+        <select id="fNews" title="High-impact USD news (jobs report, CPI, PCE, GDP, retail sales, FOMC) while the trade was open or up to 30 minutes before entry">
+          <option value="">All trades</option><option value="near">Near high-impact news</option><option value="none">No news nearby</option>
+        </select>
+      </label>
       <label>Timeframe <select id="fTf"><option value="">All</option></select></label>
       <div class="tagfilter"><span>Tags (all must match)</span><div id="fTags"></div></div>
       <button class="tb small" id="btnReset">Reset filters</button>
@@ -48,6 +53,7 @@
       <div class="panel2"><h3>By session</h3><div id="bySession"></div></div>
       <div class="panel2"><h3>By weekday (New York)</h3><div id="byDay"></div></div>
       <div class="panel2"><h3>By side and exit</h3><div id="bySide"></div></div>
+      <div class="panel2"><h3>By news (high-impact USD)</h3><div id="byNews"></div></div>
     </section>
 
     <section class="panel2">
@@ -58,6 +64,7 @@
 
   <div class="toast" id="toast"></div>
   <script src="/accounts.js"></script>
+  <script src="/news.js"></script>
   <script src="/review.js"></script>
 </body>
 </html>

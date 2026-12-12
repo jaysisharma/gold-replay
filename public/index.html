@@ -110,6 +110,17 @@
     <div class="indrow">
       <button class="tb toggle" id="btnSess" title="Asia (20:00–00:00), London (02:00–05:00) and New York (07:00–10:00) kill zones, New York time">Session shading</button>
     </div>
+    <div class="indrow">
+      <button class="tb toggle" id="btnNews" title="Economic news (jobs report, CPI, FOMC…) as lines at the candle they came out in. Hover a candle for details. Scheduled times, so no lookahead.">Economic news</button>
+      <span class="obset" id="newsSet">
+        <select id="newsImpact" class="tb" title="Which news to show">
+          <option value="High">High impact</option><option value="Medium">High + medium</option><option value="Low">All</option>
+        </select>
+        <select id="newsCur" class="tb" title="Currency">
+          <option value="USD">USD</option><option value="all">All currencies</option>
+        </select>
+      </span>
+    </div>
 
     <div class="indgroup">Basic</div>
     <div class="indrow"><button class="tb toggle" id="btnVol" title="Volume">Volume</button></div>
@@ -247,6 +258,7 @@
 
   <script src="/vendor/klinecharts.js"></script>
   <script src="/accounts.js"></script>
+  <script src="/news.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

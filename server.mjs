@@ -7,6 +7,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { openDb } from './db.mjs';
 import { createLive } from './live.mjs';
+import { createNews } from './news.mjs';
 
 const ROOT = path.dirname(new URL(import.meta.url).pathname);
 const PORT = Number(process.env.PORT) || 5179;
@@ -92,6 +93,10 @@ function refreshData() {
 }
 
 const live = createLive({ root: ROOT, refreshData, isRefreshing: () => !!refreshing });
+// Economic calendar: update in the background at start and every 3 hours.
+const news = createNews({ root: ROOT });
+news.refresh();
+setInterval(() => news.refresh(), 3 * 3600e3);
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
@@ -132,6 +137,13 @@ const server = http.createServer((req, res) => {
 
   // Near-live prices: ticks newer than ?since= (ms). Asking keeps the live feed running.
   if (p === '/api/live' && req.method === 'GET') return sendJson(res, 200, live.get(Number(url.searchParams.get('since')) || 0));
+
+  // Economic news calendar (scheduled times; see news.mjs).
+  if (p === '/api/news' && req.method === 'GET') return sendJson(res, 200, news.list());
+  if (p === '/api/news/refresh' && req.method === 'POST') {
+    news.refresh().then(() => sendJson(res, 200, news.list()));
+    return;
+  }
 
   if (p === '/vendor/klinecharts.js') {
     return sendFile(res, path.join(ROOT, 'node_modules/klinecharts/dist/umd/klinecharts.min.js'));

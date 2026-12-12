@@ -104,6 +104,12 @@
     return out;
   }
 
+  // "NFP ×5, CPI ×2": the high-impact releases that fell in these hours.
+  function countNews(list) {
+    const c = new Map();
+    for (const s of list) for (const name of new Set((s.news || []).map(GRNews.short))) c.set(name, (c.get(name) || 0) + 1);
+    return [...c.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ×${v}`).join(', ');
+  }
   function statsOf(list) {
     if (!list.length) return null;
     const ranges = list.map((s) => s.h - s.l), moves = list.map((s) => Math.abs(s.c - s.o));
@@ -114,6 +120,8 @@
       up: (list.filter((s) => s.c > s.o).length / list.length) * 100,
       volAvg: mean(list.map((s) => s.v)),
       mins: mean(list.map((s) => s.n)), // traded minutes per hour (under 60 around the daily break)
+      newsHours: list.filter((s) => s.news && s.news.length).length,
+      news: countNews(list),
     };
   }
   function tradeStats(list) {
@@ -143,8 +151,19 @@
 
     const lastT = m1[m1.length - 1][0];
     const from = months ? lastT - months * 30 * DAY : 0;
-    const samples = hourSamples(zone, from);
     const off = offsetFn(zone);
+    // Mark each hour with the high-impact USD news released in it (scheduled times, see news.js).
+    const hiNews = window.GRNews ? GRNews.filter(GRNews.all(), { minImpact: 'High', cur: 'USD' }) : [];
+    const newsMode = $('#fNews').value;
+    let samples = hourSamples(zone, from);
+    for (const smp of samples) {
+      const start = smp.k * HOUR - off(smp.t); // UTC start of this local hour
+      smp.news = GRNews.between(hiNews, start, start + HOUR);
+      smp.after = GRNews.between(hiNews, start - HOUR, start).length > 0; // the hour after a release
+    }
+    if (newsMode === 'without') samples = samples.filter((x) => !x.news.length && !x.after);
+    else if (newsMode === 'only') samples = samples.filter((x) => x.news.length);
+    $('#newsWrap').classList.toggle('hidden', isPnl);
 
     // Group by weekday x hour.
     const grid = {}, byHour = Array.from({ length: 24 }, () => []), byDay = Array.from({ length: 7 }, () => []);
@@ -323,7 +342,8 @@
     return `${head}${sessLine}
       <div>Typical range ${usd(c.range)} · average ${usd(c.rangeAvg)} · biggest ${usd(c.rangeMax)}</div>
       <div>Typical move ${usd(c.move)} · average ${usd(c.moveAvg)}</div>
-      <div>Closed higher in ${Math.round(c.up)}% of ${plural(c.n, 'hour')}${c.n < MIN_SAMPLES ? ' (too few to rely on)' : ''}</div>${c.mins < 55 ? `<div class="muted">Only about ${Math.round(c.mins)} minutes trade in this hour (daily break or week open), so its range is smaller.</div>` : ''}`;
+      <div>Closed higher in ${Math.round(c.up)}% of ${plural(c.n, 'hour')}${c.n < MIN_SAMPLES ? ' (too few to rely on)' : ''}</div>
+      ${c.news ? `<div>High-impact news in ${c.newsHours} of these ${plural(c.n, 'hour')}: ${esc(c.news)}</div>` : ''}${c.mins < 55 ? `<div class="muted">Only about ${Math.round(c.mins)} minutes trade in this hour (daily break or week open), so its range is smaller.</div>` : ''}`;
   }
   $('#hm').addEventListener('mousemove', (e) => {
     const el = e.target.closest('.cell');
@@ -342,7 +362,7 @@
   // ---------- Start ----------
   async function init() {
     try {
-      await load();
+      await Promise.all([load(), GRNews.load()]);
     } catch {
       $('#status').textContent = 'Could not load data: is the server running (npm start)?';
       return;
@@ -351,7 +371,7 @@
     if (![...$('#fTz').options].some((o) => o.value === zone)) $('#fTz').insertAdjacentHTML('afterbegin', `<option value="${esc(zone)}">${esc(zone)}</option>`);
     $('#fTz').value = zone;
     $('#fAcct').insertAdjacentHTML('beforeend', accounts.list.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join(''));
-    for (const id of ['#fMeasure', '#fPeriod', '#fTz', '#fAcct', '#fValues']) $(id).addEventListener('change', render);
+    for (const id of ['#fMeasure', '#fPeriod', '#fTz', '#fAcct', '#fValues', '#fNews']) $(id).addEventListener('change', render);
     render();
   }
   init();

@@ -32,22 +32,42 @@
   <div class="main">
     <!-- Market Watch -->
     <aside class="mw">
-      <div class="phead">Market Watch</div>
-      <table class="mwtab">
-        <thead><tr><th>Symbol</th><th>Bid</th><th>Ask</th><th>Spread</th></tr></thead>
-        <tbody><tr class="sel"><td><b>XAUUSD</b></td><td id="mwBid">—</td><td id="mwAsk">—</td><td id="mwSpr">—</td></tr></tbody>
-      </table>
-      <div class="mwinfo">
-        <div><span>Day high</span><b id="mwHi">—</b></div>
-        <div><span>Day low</span><b id="mwLo">—</b></div>
-        <div><span>Day change</span><b id="mwChg">—</b></div>
-        <div><span>Contract</span><b>100 oz / lot</b></div>
-        <div><span>Leverage</span><b id="mwLev">—</b></div>
-        <div><span>1 lot margin</span><b id="mwMargin">—</b></div>
+      <!-- New order / modify: replaces the sidebar while open, so the chart stays usable. -->
+      <div class="opanel hidden" id="orderPanel">
+        <div class="ophead">
+          <b id="odTitle">New order</b>
+          <button class="x" id="odClose" title="Close (Esc)">✕</button>
+        </div>
+        <div class="opbody">
+          <div class="seg" id="odSideRow"><button data-side="sell" class="sell">Sell</button><button data-side="buy" class="buy on">Buy</button></div>
+          <select id="odType" title="Order type">
+            <option value="market">Market</option>
+            <option value="buy_limit">Buy limit</option>
+            <option value="sell_limit">Sell limit</option>
+            <option value="buy_stop">Buy stop</option>
+            <option value="sell_stop">Sell stop</option>
+          </select>
+          <div class="frow"><span>Lots</span><input id="odLots" type="number" step="0.01" min="0.01" value="0.01" /></div>
+          <div class="frow hidden" id="odPriceRow"><span>Price</span><input id="odPrice" type="number" step="0.01" /></div>
+          <div class="frow sl"><span>Stop loss</span><input id="odSl" type="number" step="0.01" placeholder="drag or type" /><button class="lvl" id="odSlBtn" title="Add a stop loss line to drag">+</button></div>
+          <div class="frow tp"><span>Take profit</span><input id="odTp" type="number" step="0.01" placeholder="drag or type" /><button class="lvl" id="odTpBtn" title="Add a take profit line to drag">+</button></div>
+          <div class="frow hidden" id="odPartRow"><span>Close lots</span><input id="odPart" type="number" step="0.01" min="0.01" /></div>
+          <label class="sizer" title="Set the lots so hitting the stop loses this % of the balance, and keep doing it as the stop moves">
+            <input type="checkbox" id="odAuto" /> Size by risk <input id="odRiskPct" type="number" step="0.25" min="0.1" value="1" />%
+          </label>
+          <dl class="stats" id="odPreview"></dl>
+        </div>
+        <div class="opfoot" id="odFoot"></div>
       </div>
 
-      <div class="phead">Objectives</div>
-      <div class="obj" id="objectives"></div>
+      <div id="mwSide">
+        <div class="quote" title="XAUUSD · 1 lot = 100 oz, so $1 move = $100 per lot">
+          <div class="qtop"><span>XAUUSD</span><b id="mwChg">—</b></div>
+          <div class="qpx" id="mwBid">—</div>
+          <div class="qsub"><span>H <b id="mwHi">—</b></span><span>L <b id="mwLo">—</b></span><span>Spr <b id="mwSpr">—</b></span></div>
+        </div>
+        <div class="obj" id="objectives"></div>
+      </div>
     </aside>
 
     <!-- Chart -->
@@ -83,6 +103,7 @@
     <label class="jump">Jump to <input type="datetime-local" id="jumpAt" /></label>
     <button class="btn" id="btnJump">Go</button>
     <div class="grow"></div>
+    <span class="nextnews" id="nextNews" title="Next high-impact USD news"></span>
     <span class="muted" id="rtime">—</span>
   </div>
 
@@ -92,46 +113,15 @@
       <button class="tab on" data-tab="trade">Trade</button>
       <button class="tab" data-tab="history">History</button>
       <button class="tab" data-tab="journal">Journal</button>
+      <button class="tab" data-tab="news">News</button>
       <div class="grow"></div>
       <div class="summary" id="summary"></div>
     </div>
     <div class="tabbody" id="tab-trade"></div>
     <div class="tabbody hidden" id="tab-history"></div>
     <div class="tabbody hidden" id="tab-journal"></div>
+    <div class="tabbody hidden" id="tab-news"></div>
   </section>
-
-  <!-- New order / modify dialog -->
-  <div class="modal hidden" id="orderModal">
-    <div class="dlg">
-      <div class="dhead"><b id="odTitle">New Order</b><button class="x" data-close>✕</button></div>
-      <div class="dbody">
-        <div class="grid2">
-          <label>Symbol<input value="XAUUSD" disabled /></label>
-          <label>Type
-            <select id="odType">
-              <option value="market">Market Execution</option>
-              <option value="buy_limit">Buy Limit</option>
-              <option value="sell_limit">Sell Limit</option>
-              <option value="buy_stop">Buy Stop</option>
-              <option value="sell_stop">Sell Stop</option>
-            </select>
-          </label>
-          <label>Volume (lots)<input id="odLots" type="number" step="0.01" min="0.01" value="0.01" /></label>
-          <label id="odPriceRow" class="hidden">Price<input id="odPrice" type="number" step="0.01" /></label>
-          <label>Stop Loss (price)<input id="odSl" type="number" step="0.01" placeholder="none" /></label>
-          <label>Take Profit (price)<input id="odTp" type="number" step="0.01" placeholder="none" /></label>
-          <label id="odPartRow" class="hidden">Close volume (lots)<input id="odPart" type="number" step="0.01" min="0.01" /></label>
-        </div>
-        <div class="sizer">
-          <span>Size by risk:</span>
-          <input id="odRiskPct" type="number" step="0.25" min="0.1" value="1" /> %
-          <button class="btn small" id="odSize" title="Set the volume so hitting the stop loses this % of the balance">Set volume</button>
-        </div>
-        <div class="preview" id="odPreview"></div>
-      </div>
-      <div class="dfoot" id="odFoot"></div>
-    </div>
-  </div>
 
   <!-- Account dialog -->
   <div class="modal hidden" id="acctModal">
@@ -158,6 +148,7 @@
 
   <script src="/vendor/klinecharts.js"></script>
   <script src="/accounts.js"></script>
+  <script src="/news.js"></script>
   <script src="/terminal.js"></script>
 </body>
 </html>

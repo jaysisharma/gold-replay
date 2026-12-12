@@ -23,6 +23,9 @@ sign-up and no paid data.
     loss rules, and margin and stop-out;
   - market, limit and stop orders, several positions at once, SL/TP lines you can drag;
   - **● LIVE** mode on Dukascopy's tick feed, about a second behind the market.
+- **Economic news:** jobs report, CPI, PCE, GDP, retail sales, FOMC and more, from free public
+  calendars. Shown as lines on the chart and terminal, as a News tab and countdown in the terminal,
+  as a filter on the heat map, and per trade on the review page.
 - **Session heat map** (`/heatmap.html`): how much gold usually moves in each weekday × hour, plus
   your own P&L by entry hour.
 - **Trade review** (`/review.html`): win rate, expectancy, profit factor, drawdown, equity curve, and
@@ -236,12 +239,19 @@ It runs on the same data, database and accounts as the chart page:
   third-party sources, not the firm itself, so check your firm's current rules and edit the account
   to match.
 - **Orders.** One-click **SELL / BUY** on the chart, or **New Order** (F9) for market orders,
-  Buy/Sell Limit and Buy/Sell Stop orders. Stop loss and take profit are set as prices.
-  **Set volume** sizes the lots so the stop loses a chosen % of the balance, and the preview shows margin,
-  risk, reward and R:R. You can hold several positions at once. ✎ modifies SL/TP or partly closes a
-  position; ✕ closes it or deletes a pending order.
-- **Drag on the chart.** Drag an SL, TP or pending-order line to move it (Esc cancels a drag). Drag a
-  position's own line towards a loss to add a stop loss, or towards a profit to add a take profit.
+  Buy/Sell Limit and Buy/Sell Stop orders. The order panel opens on the left, so the chart and replay
+  keep working while you set it up. Stop loss and take profit are prices: type them, press **+ SL** /
+  **+ TP** for a line at your default distance, or drag them on the chart (below). **Set volume**
+  sizes the lots so the stop loses a chosen % of the balance (tick **auto** to redo it whenever the
+  stop moves), and the panel shows margin, risk, reward and R:R. You can hold several positions at
+  once. ✎ opens the same panel to modify SL/TP (or an order's price) or partly close a position; ✕
+  closes it or deletes a pending order.
+- **Drag on the chart.** While the order panel is open, the chart shows the new order's lines: drag
+  from the entry line towards a loss to set the stop loss, or towards a profit to set the take
+  profit; drag a pending order's price line and its SL and TP move with it (hold Alt to move the
+  price alone). The panel fills in as you drag, and nothing is placed until you press Buy / Sell /
+  Place / Modify. With the panel closed, dragging an SL, TP or pending-order line changes it straight
+  away. Esc cancels a drag.
 - **Money.** 1 lot = 100 oz, so a $1 move = $100 per lot. Margin = lots × 100 × price ÷ leverage
   (1 lot at 1:30 near $3,800 ≈ $12,700). The bottom bar shows balance, equity, margin, free margin
   and margin level. Positions are stopped out at a 50% margin level.
@@ -278,6 +288,40 @@ It runs on the same data, database and accounts as the chart page:
   - Terminal trades have their own replay position, so the chart page never opens, closes or rolls them
     back. The review page shows both and has an **Account** filter. A terminal trade without a stop
     loss counts as 0R there.
+
+## Economic news
+
+Was there news when price moved? The server keeps an economic calendar in `data/news.json`, from three
+free sources (no keys):
+
+| Source | What it gives |
+|---|---|
+| [FRED release calendar](https://fred.stlouisfed.org/releases/calendar) (St. Louis Fed) | Dates and times of US releases for every year of your price data: jobs report (NFP), CPI, PCE, GDP, retail sales (high impact); PPI, JOLTS, jobless claims, UoM sentiment (medium); housing, factory orders, import prices, industrial production (low) |
+| [Federal Reserve FOMC calendar](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm) | Rate decisions (14:00 New York), press conferences (14:30) and minutes |
+| ForexFactory's public weekly feed | This week's events for every currency, with impact, forecast and previous. Each download is kept, so this part builds up over time |
+
+It updates when the server starts and every 3 hours. Past years are downloaded once. These are
+**scheduled** release times, which are known in advance, so seeing them during a replay doesn't
+reveal the future. Actual figures are not stored.
+
+- **Chart page:** *Economic news* in the Indicators menu draws a dashed line with a tag (NFP, CPI,
+  FOMC…) at the candle each release came out in, coloured by impact (red high, orange medium, yellow
+  low). Choose *High impact*, *High + medium* or *All*, and USD or all currencies. Hover a candle to
+  list its news with exact times (and forecast/previous where known).
+- **Terminal:** news lives in the bottom **News** tab, which follows the replay day by day as it
+  plays (time, "in 35m" / "5m ago" / ✓ released, forecast and previous). Filter buttons: *High impact*,
+  *+ Medium*, *All*, and *USD* / *All currencies*; switch to the next 7 or last 7 days. The tab shows
+  how many releases are still to come that day (orange when one is within 30 minutes), and the replay
+  bar shows the next high-impact USD release ("Next: CPI in 15m"). *Lines on chart* is off by default.
+- **Heat map:** the *News* filter can leave out high-impact news hours (and the hour after) to show
+  normal days, or show only news hours to see how big the news moves are. The tooltip lists which
+  releases fell in each slot.
+- **Review page:** a *News* column per trade (red = released while the trade was open, orange = up to
+  30 minutes before entry), a *News* filter, a *By news* breakdown, and a `news` column in the CSV.
+
+Limits: speeches (e.g. Fed chair remarks outside FOMC days) and ISM/ADP reports are only in the
+ForexFactory weekly feed, so they appear for weeks the server was running. Unscheduled events
+(geopolitics, surprise statements) aren't in any calendar.
 
 ## Session heat map
 
@@ -331,6 +375,7 @@ to add newer data, then run it again.
 server.mjs        local web server and API (port 5179)
 db.mjs            SQLite storage: drawings, trades, settings, accounts, daily backups
 live.mjs          near-live prices from Dukascopy's tick feed
+news.mjs          economic calendar (FRED, Federal Reserve, ForexFactory weekly feed)
 fetch-data.mjs    downloads 1-minute history into data/m1/
 public/           the pages: chart (app.js), terminal, heat map, review
 strategy/         automatic strategy backtest

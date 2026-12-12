@@ -40,7 +40,24 @@
   }
 
   // ---------- Data ----------
+  // High-impact USD news around a trade: released while it was open, or in the 30 minutes before entry.
+  const NEWS_BEFORE = 30 * 60000;
+  function newsFor(t) {
+    const hi = GRNews.filter(GRNews.all(), { minImpact: 'High', cur: 'USD' });
+    const end = t.exitTime || t.entryTime;
+    const during = GRNews.between(hi, t.entryTime, end + 1);
+    const before = GRNews.between(hi, t.entryTime - NEWS_BEFORE, t.entryTime);
+    return { during, before, kind: during.length ? 'During the trade' : before.length ? 'Up to 30 min before entry' : 'No high-impact news' };
+  }
+  const newsCell = (n) => {
+    const items = [...n.before.map((e) => ({ e, w: 'before' })), ...n.during.map((e) => ({ e, w: 'during' }))];
+    if (!items.length) return '<span class="muted">—</span>';
+    const names = [...new Map(items.map((x) => [GRNews.short(x.e) + x.w, x])).values()];
+    return names.map(({ e, w }) => `<span class="newschip ${w}" title="${esc(fmtTime(e.t))} · ${esc(e.title)}${w === 'before' ? ' (before entry)' : ' (while open)'}">${esc(GRNews.short(e))}</span>`).join(' ');
+  };
+
   async function load() {
+    await GRNews.load();
     const s = await (await fetch('/api/state', { cache: 'no-store' })).json();
     settings = s.settings || {};
     rev = s.rev;
@@ -48,6 +65,7 @@
     // Closed trades only (pending / cancelled terminal orders are not trades). A terminal
     // trade placed without a stop loss has no R: it counts as 0R in the R stats.
     trades = (s.trades || []).filter(GA.isClosed).map((t) => ({ ...t, r: t.r ?? 0, session: t.session || sessionOf(t.entryTime) }));
+    for (const t of trades) t.news = newsFor(t);
     const sel = $('#fAcct');
     const keep = sel.value || (sel.dataset.init ? '' : accounts.active);
     sel.dataset.init = '1';
@@ -95,6 +113,9 @@
       if (tf && t.tf !== tf) return false;
       if (res === 'win' && !(t.pts > 0)) return false;
       if (res === 'loss' && !(t.pts <= 0)) return false;
+      const nf = $('#fNews').value;
+      if (nf === 'near' && t.news.kind === 'No high-impact news') return false;
+      if (nf === 'none' && t.news.kind !== 'No high-impact news') return false;
       for (const g of filterTags) if (!(t.tags || []).includes(g)) return false;
       return true;
     }).sort((a, b) => a.entryTime - b.entryTime);
@@ -193,7 +214,7 @@
   function renderTable(list) {
     const known = knownTags();
     if (!list.length) { $('#trades').innerHTML = '<tr><td class="empty">No trades match these filters.</td></tr>'; return; }
-    $('#trades').innerHTML = `<thead><tr><th>Entry</th><th>Side</th><th>TF</th><th>Session</th><th>Entry</th><th>Exit</th><th>Exit reason</th>
+    $('#trades').innerHTML = `<thead><tr><th>Entry</th><th>Side</th><th>TF</th><th>Session</th><th>Entry</th><th>Exit</th><th>Exit reason</th><th>News</th>
       <th>R</th><th>$</th><th>Lots</th><th>Best / worst</th><th>Tags</th><th>Note</th><th></th></tr></thead><tbody>${
       list.slice().reverse().map((t) => {
         const tags = t.tags || [];
@@ -206,6 +227,7 @@
           <td>${t.entry.toFixed(2)}</td>
           <td>${t.exit.toFixed(2)}</td>
           <td>${esc(t.reason || '')}</td>
+          <td>${newsCell(t.news)}</td>
           <td class="${t.r > 0 ? 'up' : 'down'}"><b>${sgn(t.r)}</b></td>
           <td class="${t.r > 0 ? 'up' : 'down'}">${t.pnlUsd != null ? usd(t.pnlUsd, true) : '—'}</td>
           <td>${t.lots != null ? t.lots.toFixed(2) : '—'}</td>
@@ -228,11 +250,12 @@
     const order = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     breakdown('#byDay', new Map([...groupBy(list, (t) => nyParts(t.entryTime).weekday)].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))), null);
     breakdown('#bySide', groupBy(list, (t) => [t.side === 'buy' ? 'Long' : 'Short', t.reason || 'Other']), null);
+    breakdown('#byNews', groupBy(list, (t) => t.news.kind), null);
     renderTable(list);
   }
 
   // ---------- Events ----------
-  for (const id of ['#fAcct', '#fFrom', '#fTo', '#fSide', '#fSession', '#fResult', '#fTf']) $(id).addEventListener('change', render);
+  for (const id of ['#fAcct', '#fFrom', '#fTo', '#fSide', '#fSession', '#fResult', '#fTf', '#fNews']) $(id).addEventListener('change', render);
   $('#fTags').addEventListener('click', (e) => {
     const b = e.target.closest('[data-ftag]');
     if (!b) return;
@@ -255,7 +278,7 @@
     render();
   });
   $('#btnReset').addEventListener('click', () => {
-    for (const id of ['#fFrom', '#fTo', '#fSide', '#fSession', '#fResult', '#fTf']) $(id).value = '';
+    for (const id of ['#fFrom', '#fTo', '#fSide', '#fSession', '#fResult', '#fTf', '#fNews']) $(id).value = '';
     filterTags.clear();
     buildFilterOptions();
     render();
@@ -304,10 +327,11 @@
     const list = filtered();
     if (!list.length) return toast('No trades to export.');
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const head = 'id,side,timeframe,session,entry_time,entry,stop,target,exit_time,exit,reason,points,R,lots,risk_usd,pnl_usd,best_pts,worst_pts,minutes,tags,note';
+    const head = 'id,side,timeframe,session,entry_time,entry,stop,target,exit_time,exit,reason,points,R,lots,risk_usd,pnl_usd,best_pts,worst_pts,minutes,news,tags,note';
     const iso = (ms) => (ms ? new Date(ms).toISOString() : '');
     const lines = list.map((t) => [t.id, t.side, t.tf, q(t.session), iso(t.entryTime), t.entry, t.sl, t.tp ?? '', iso(t.exitTime), t.exit,
-      q(t.reason), t.pts, t.r, t.lots ?? '', t.riskUsd ?? '', t.pnlUsd ?? '', t.mfe ?? '', t.mae ?? '', t.durationMin ?? '', q((t.tags || []).join('; ')), q(t.note)].join(','));
+      q(t.reason), t.pts, t.r, t.lots ?? '', t.riskUsd ?? '', t.pnlUsd ?? '', t.mfe ?? '', t.mae ?? '', t.durationMin ?? '',
+      q([...t.news.before, ...t.news.during].map((e) => GRNews.short(e)).join('; ')), q((t.tags || []).join('; ')), q(t.note)].join(','));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([[head, ...lines].join('\n')], { type: 'text/csv' }));
     a.download = `gold-replay-review-${new Date().toISOString().slice(0, 10)}.csv`;

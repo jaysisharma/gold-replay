@@ -21,6 +21,7 @@
     sess: true, bias: true, htfC: true, htfTf: '1h', biasTfs: ['15m', '1h', '4h', '1D'],
     range: true, rangeLen: 20, rangeK: 3, rangeShow: 5,
     htfOb: true, htfObTfs: ['1h', '4h'], htfObShow: 1, // higher-timeframe order blocks on the chart
+    news: true, newsImpact: 'High', newsCur: 'USD', // economic news lines (see news.js)
     strategyPreset: null, // indicator on/off flags saved with "Save current as My strategy"
   };
   let state = { drawings: {}, trades: [], settings: { ...DEFAULT_SETTINGS } };
@@ -1751,7 +1752,27 @@
     });
   }
 
+  // ---------- Economic news ----------
+  // Scheduled release times (known in advance), drawn as thin lines at the candle they fall in.
+  const GN = window.GRNews;
+  GN.registerOverlay(kc);
+  let newsSig = '';
+  const newsEvents = () => (state.settings.news ? GN.filter(GN.all(), { minImpact: state.settings.newsImpact, cur: state.settings.newsCur }) : []);
+  function updateNews(force) {
+    if (force) newsSig = '';
+    if (!state.settings.news || !bars.length) {
+      if (newsSig !== 'off') { GN.clear(chart); newsSig = 'off'; }
+      return;
+    }
+    // The visible history plus the current candle (upcoming news shows in the tooltip and the trade panel).
+    const size = tfMin() * MIN;
+    newsSig = GN.draw(chart, newsEvents(), { from: bars[0][0], to: bars[bars.length - 1][0] + size, snap: bucket, last: newsSig });
+  }
+  GN.attachTooltip(chart, document.getElementById('chart').parentElement, newsEvents,
+    (ts) => [ts, candleStart(ts + 1, tfMin() * MIN) + tfMin() * MIN], (t) => fmtTime(t));
+
   function updateContext(force) {
+    updateNews(force);
     updateHtfObs(force);
     updateSessions(force);
     updateBias(force);
@@ -2267,12 +2288,12 @@
     ['#btnVol', 'vol'], ['#btnEma', 'ema'], ['#btnOb', 'ob', '#obSet'], ['#btnFvg', 'fvg', '#fvgSet'],
     ['#btnLiq', 'liq', '#liqSet'], ['#btnKeyLv', 'keyLv'], ['#btnBos', 'bos', '#bosSet'],
     ['#btnRange', 'range', '#rangeSet'], ['#btnSess', 'sess'], ['#btnBias', 'bias', '#biasSet'], ['#btnHtfC', 'htfC'],
-    ['#btnHtfOb', 'htfOb', '#htfObSet'],
+    ['#btnHtfOb', 'htfOb', '#htfObSet'], ['#btnNews', 'news', '#newsSet'],
   ];
   // Liquidity sweep -> order block -> FVG re-entry, with structure, sessions and HTF bias for context.
   const STRATEGY_DEFAULT = {
     vol: false, ema: false, ob: true, fvg: true, liq: true, keyLv: true, bos: true,
-    range: false, sess: true, bias: true, htfC: true, htfOb: true,
+    range: false, sess: true, bias: true, htfC: true, htfOb: true, news: true,
   };
   const PRESETS = {
     strategy: () => ({ ...STRATEGY_DEFAULT, ...(state.settings.strategyPreset || {}) }),
@@ -2524,6 +2545,17 @@
     for (const [id, key] of [['#btnSess', 'sess'], ['#btnBias', 'bias'], ['#btnHtfC', 'htfC']]) {
       $(id).addEventListener('click', () => { state.settings[key] = !state.settings[key]; ctxUi(); if (cursor >= 0) updateContext(true); save(); });
     }
+    // Economic news: on/off, impact level, currency.
+    const newsUi = () => {
+      $('#btnNews').classList.toggle('on', !!state.settings.news);
+      $('#newsSet').classList.toggle('hidden', !state.settings.news);
+    };
+    newsUi();
+    $('#btnNews').addEventListener('click', () => { state.settings.news = !state.settings.news; newsUi(); updateNews(true); updateIndCount(); save(); });
+    for (const [id, key] of [['#newsImpact', 'newsImpact'], ['#newsCur', 'newsCur']]) {
+      $(id).value = state.settings[key];
+      $(id).addEventListener('change', () => { state.settings[key] = $(id).value; updateNews(true); save(); });
+    }
     // Higher-timeframe order blocks: on/off, which timeframes, zones per side.
     const htfObUi = () => {
       $('#btnHtfOb').classList.toggle('on', !!state.settings.htfOb);
@@ -2674,6 +2706,10 @@
         toast(`Reviewing your ${t.side === 'buy' ? 'long' : 'short'} from ${fmtTime(t.entryTime)} (${t.r > 0 ? '+' : ''}${t.r}R)`, 5000);
       }
     }
+    // Economic news calendar: load now and every 30 minutes (the server updates it in the background).
+    const loadNews = () => GN.load().then(() => updateNews(true));
+    loadNews();
+    setInterval(loadNews, 30 * 60 * 1000);
     // Fetch the newest candles in the background, and again every 15 minutes.
     refreshLatest(false);
     setInterval(() => refreshLatest(false), 15 * 60 * 1000);

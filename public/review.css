@@ -44,3 +44,7 @@ table.trades td.note textarea {
 .rowbtn { background: transparent; border: 1px solid var(--line); border-radius: 4px; padding: 2px 7px; cursor: pointer; font-size: 11px; }
 .rowbtn:hover { border-color: var(--muted); }
 .rowbtn.del:hover { border-color: var(--red); color: var(--red); }
+
+/* News near a trade */
+.newschip { display: inline-block; font-size: 10px; padding: 0 5px; border-radius: 3px; background: rgba(242, 54, 69, .18); color: #ff8a93; white-space: nowrap; }
+.newschip.before { background: rgba(255, 152, 0, .16); color: #ffb74d; }
