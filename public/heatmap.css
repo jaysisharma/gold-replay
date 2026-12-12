@@ -1,0 +1,43 @@
+.hidden { display: none !important; }
+.small { font-size: 11px; }
+.filters label.check { flex-direction: row; align-items: center; gap: 6px; padding-bottom: 5px; }
+
+.hmwrap { overflow-x: auto; }
+.hm {
+  display: grid;
+  grid-template-columns: 44px repeat(24, minmax(34px, 1fr));
+  gap: 2px;
+  min-width: 900px;
+  font-variant-numeric: tabular-nums;
+}
+.hm .rowh, .hm .colh { font-size: 11px; color: var(--muted); display: flex; align-items: center; }
+.hm .colh { justify-content: center; padding-bottom: 2px; }
+.hm .rowh { padding-right: 6px; justify-content: flex-end; }
+.hm .sess { font-size: 10px; color: var(--text); border-radius: 3px 3px 0 0; text-align: center; padding: 1px 0; background: var(--line); white-space: nowrap; overflow: hidden; }
+.hm .sess.none { background: transparent; }
+.hm .cell {
+  height: 34px; border-radius: 3px; display: flex; align-items: center; justify-content: center;
+  font-size: 11px; cursor: default; outline: 2px solid transparent; outline-offset: -2px;
+}
+.hm .cell.empty { background: transparent; border: 1px dashed var(--line); }
+.hm .cell:hover { outline-color: #fff; }
+.hm.novalues .cell span { display: none; }
+
+.legend { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 11px; color: var(--muted); }
+.legend .ramp { width: 220px; height: 10px; border-radius: 3px; }
+
+.bars { display: flex; align-items: flex-end; gap: 2px; height: 150px; padding-top: 6px; }
+.bars .b { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
+.bars .b i { display: block; width: 100%; max-width: 40px; background: #338ced; border-radius: 4px 4px 0 0; min-height: 1px; }
+.bars .b i.neg { background: #eb6263; }
+.bars .b small { font-size: 10px; color: var(--muted); margin-top: 3px; }
+.bars .b:hover i { filter: brightness(1.25); }
+
+.how ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.how b { color: var(--text); font-weight: 600; }
+
+.hmtip {
+  position: fixed; z-index: 20; pointer-events: none; background: #0b0e15; border: 1px solid var(--line);
+  border-radius: 5px; padding: 7px 9px; font-size: 12px; line-height: 1.5; max-width: 280px; box-shadow: 0 4px 14px rgba(0, 0, 0, .4);
+}
+.hmtip b { display: block; margin-bottom: 2px; }

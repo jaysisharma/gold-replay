@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Trading Terminal · Gold Replay</title>
+  <link rel="stylesheet" href="/terminal.css" />
+</head>
+<body>
+  <!-- Menu / toolbar -->
+  <header class="tbar">
+    <div class="brand"><span class="dot"></span>Practice Terminal</div>
+    <div class="sep"></div>
+    <label class="acct">Account
+      <select id="acctSel" title="Practice account"></select>
+    </label>
+    <button class="btn" id="btnNewAcct" title="Open a new practice account">+ Account</button>
+    <button class="btn" id="btnAcctSet" title="Account settings: leverage, rules, commission">⚙</button>
+    <div class="sep"></div>
+    <button class="btn primary" id="btnNewOrder" title="New order (F9)">New Order</button>
+    <div class="sep"></div>
+    <div class="tfs" id="tfs"></div>
+    <div class="grow"></div>
+    <span class="clock" id="clock">—</span>
+    <a class="btn" href="/" title="Open the replay chart with indicators">Chart ↗</a>
+    <a class="btn" href="/review.html" title="Review closed trades">Review ↗</a>
+    <a class="btn" href="/heatmap.html" title="When gold usually moves: range by weekday and hour">Heat map ↗</a>
+  </header>
+
+  <div class="status hidden" id="statusBar"></div>
+
+  <div class="main">
+    <!-- Market Watch -->
+    <aside class="mw">
+      <div class="phead">Market Watch</div>
+      <table class="mwtab">
+        <thead><tr><th>Symbol</th><th>Bid</th><th>Ask</th><th>Spread</th></tr></thead>
+        <tbody><tr class="sel"><td><b>XAUUSD</b></td><td id="mwBid">—</td><td id="mwAsk">—</td><td id="mwSpr">—</td></tr></tbody>
+      </table>
+      <div class="mwinfo">
+        <div><span>Day high</span><b id="mwHi">—</b></div>
+        <div><span>Day low</span><b id="mwLo">—</b></div>
+        <div><span>Day change</span><b id="mwChg">—</b></div>
+        <div><span>Contract</span><b>100 oz / lot</b></div>
+        <div><span>Leverage</span><b id="mwLev">—</b></div>
+        <div><span>1 lot margin</span><b id="mwMargin">—</b></div>
+      </div>
+
+      <div class="phead">Objectives</div>
+      <div class="obj" id="objectives"></div>
+    </aside>
+
+    <!-- Chart -->
+    <section class="chartwrap">
+      <div class="oneclick" id="oneClick">
+        <button class="oc sell" id="ocSell"><span>SELL</span><b id="ocBid">—</b></button>
+        <div class="ocmid">
+          <input id="ocLots" type="number" step="0.01" min="0.01" value="0.01" title="Volume (lots)" />
+          <small id="ocSpr">—</small>
+        </div>
+        <button class="oc buy" id="ocBuy"><span>BUY</span><b id="ocAsk">—</b></button>
+      </div>
+      <div id="chart"></div>
+      <div class="toast" id="toast"></div>
+      <div class="loading" id="loading">Loading data…</div>
+    </section>
+  </div>
+
+  <!-- Replay controls -->
+  <div class="rbar">
+    <span class="badge" id="modeBadge">REPLAY</span>
+    <button class="btn livebtn" id="btnLive" title="Follow real-time prices (Dukascopy ticks, about a second behind)">● LIVE</button>
+    <button class="btn" id="btnBack" title="Back one candle (Shift+←)">⏮</button>
+    <button class="btn" id="btnPlay" title="Play / pause (Space)">▶</button>
+    <button class="btn" id="btnStep" title="Next candle (Shift+→)">⏭</button>
+    <select id="speed" class="btn" title="Speed (candles per second)">
+      <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="25">25×</option>
+    </select>
+    <select id="stepMode" class="btn" title="Each step reveals">
+      <option value="candle">Whole candles</option><option value="minute">1 minute</option>
+    </select>
+    <div class="sep"></div>
+    <label class="jump">Jump to <input type="datetime-local" id="jumpAt" /></label>
+    <button class="btn" id="btnJump">Go</button>
+    <div class="grow"></div>
+    <span class="muted" id="rtime">—</span>
+  </div>
+
+  <!-- Toolbox -->
+  <section class="toolbox">
+    <div class="tabs">
+      <button class="tab on" data-tab="trade">Trade</button>
+      <button class="tab" data-tab="history">History</button>
+      <button class="tab" data-tab="journal">Journal</button>
+      <div class="grow"></div>
+      <div class="summary" id="summary"></div>
+    </div>
+    <div class="tabbody" id="tab-trade"></div>
+    <div class="tabbody hidden" id="tab-history"></div>
+    <div class="tabbody hidden" id="tab-journal"></div>
+  </section>
+
+  <!-- New order / modify dialog -->
+  <div class="modal hidden" id="orderModal">
+    <div class="dlg">
+      <div class="dhead"><b id="odTitle">New Order</b><button class="x" data-close>✕</button></div>
+      <div class="dbody">
+        <div class="grid2">
+          <label>Symbol<input value="XAUUSD" disabled /></label>
+          <label>Type
+            <select id="odType">
+              <option value="market">Market Execution</option>
+              <option value="buy_limit">Buy Limit</option>
+              <option value="sell_limit">Sell Limit</option>
+              <option value="buy_stop">Buy Stop</option>
+              <option value="sell_stop">Sell Stop</option>
+            </select>
+          </label>
+          <label>Volume (lots)<input id="odLots" type="number" step="0.01" min="0.01" value="0.01" /></label>
+          <label id="odPriceRow" class="hidden">Price<input id="odPrice" type="number" step="0.01" /></label>
+          <label>Stop Loss (price)<input id="odSl" type="number" step="0.01" placeholder="none" /></label>
+          <label>Take Profit (price)<input id="odTp" type="number" step="0.01" placeholder="none" /></label>
+          <label id="odPartRow" class="hidden">Close volume (lots)<input id="odPart" type="number" step="0.01" min="0.01" /></label>
+        </div>
+        <div class="sizer">
+          <span>Size by risk:</span>
+          <input id="odRiskPct" type="number" step="0.25" min="0.1" value="1" /> %
+          <button class="btn small" id="odSize" title="Set the volume so hitting the stop loses this % of the balance">Set volume</button>
+        </div>
+        <div class="preview" id="odPreview"></div>
+      </div>
+      <div class="dfoot" id="odFoot"></div>
+    </div>
+  </div>
+
+  <!-- Account dialog -->
+  <div class="modal hidden" id="acctModal">
+    <div class="dlg">
+      <div class="dhead"><b id="adTitle">New practice account</b><button class="x" data-close>✕</button></div>
+      <div class="dbody">
+        <div class="grid2">
+          <label>Account type<select id="adType"></select></label>
+          <label>Account size<select id="adSize"></select></label>
+          <label>Leverage on gold (1:x)<input id="adLev" type="number" min="1" max="500" step="1" /></label>
+          <label>Commission ($ per lot, round turn)<input id="adComm" type="number" min="0" step="0.5" /></label>
+          <label>Profit target (%)<input id="adTarget" type="number" min="0" step="0.5" /></label>
+          <label>Daily loss limit (%)<input id="adDaily" type="number" min="0" step="0.5" /></label>
+          <label>Max loss limit (%)<input id="adMax" type="number" min="0" step="0.5" /></label>
+          <label>Min trading days<input id="adDays" type="number" min="0" step="1" /></label>
+          <label id="adStartRow">Start replay at<input id="adStart" type="datetime-local" /></label>
+          <label>Name<input id="adName" maxlength="60" /></label>
+        </div>
+        <p class="muted small">Leverage and rules fill in from the account type; change any of them to match your firm. 0 = no limit. Margin for 1 lot of gold = 100 oz × price ÷ leverage.</p>
+      </div>
+      <div class="dfoot"><button class="btn danger hidden" id="adReset">Reset account</button><div class="grow"></div><button class="btn" data-close>Cancel</button><button class="btn primary" id="adSave">Open account</button></div>
+    </div>
+  </div>
+
+  <script src="/vendor/klinecharts.js"></script>
+  <script src="/accounts.js"></script>
+  <script src="/terminal.js"></script>
+</body>
+</html>

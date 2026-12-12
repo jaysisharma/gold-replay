@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Session heat map · Gold Replay</title>
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/review.css" />
+  <link rel="stylesheet" href="/heatmap.css" />
+</head>
+<body class="review">
+  <header class="topbar">
+    <div class="symbol"><span class="dot"></span>XAUUSD <span class="muted">· Session heat map</span></div>
+    <div class="grow"></div>
+    <span class="save" id="status">Loading…</span>
+    <a class="tb" href="/terminal.html">Terminal ↗</a>
+    <a class="tb" href="/review.html">Review ↗</a>
+    <a class="tb" href="/">← Back to chart</a>
+  </header>
+
+  <main class="rv">
+    <section class="filters">
+      <label>Measure
+        <select id="fMeasure">
+          <option value="range">Typical range per hour ($ high − low)</option>
+          <option value="move">Typical move per hour ($ open → close, either way)</option>
+          <option value="up">Up hours (% of hours that closed higher)</option>
+          <option value="vol">Activity (tick volume, % of busiest)</option>
+          <option value="pnl">Your trades: P&amp;L by entry hour</option>
+        </select>
+      </label>
+      <label>Period
+        <select id="fPeriod">
+          <option value="1">Last month</option>
+          <option value="3" selected>Last 3 months</option>
+          <option value="6">Last 6 months</option>
+          <option value="0">All downloaded data</option>
+        </select>
+      </label>
+      <label>Time zone
+        <select id="fTz">
+          <option value="Asia/Kathmandu">UTC+5:45 Kathmandu</option>
+          <option value="UTC">UTC</option>
+          <option value="Europe/London">London</option>
+          <option value="America/New_York">New York</option>
+        </select>
+      </label>
+      <label id="acctWrap" class="hidden">Account <select id="fAcct"><option value="">All accounts</option></select></label>
+      <label class="check"><input type="checkbox" id="fValues" checked /> Show numbers</label>
+    </section>
+
+    <section class="cards" id="cards"></section>
+
+    <section class="panel2">
+      <div class="phead">
+        <h3 id="hmTitle">Typical range per hour</h3>
+        <span class="muted small" id="hmNote"></span>
+      </div>
+      <div class="hmwrap">
+        <div class="hm" id="hm" role="table" aria-label="Heat map by weekday and hour"></div>
+      </div>
+      <div class="legend" id="legend"></div>
+    </section>
+
+    <section class="grid2">
+      <section class="panel2">
+        <div class="phead"><h3>By hour of day</h3><span class="muted small">all weekdays together</span></div>
+        <div class="bars" id="byHour"></div>
+      </section>
+      <section class="panel2">
+        <div class="phead"><h3>By weekday</h3><span class="muted small">all hours together</span></div>
+        <div class="bars wd" id="byDay"></div>
+      </section>
+    </section>
+
+    <section class="panel2 how">
+      <h3>How to read this</h3>
+      <ul>
+        <li><b>Typical range</b> is the median high-to-low distance inside each hour. Median, not average, so one news spike doesn't make a quiet hour look busy. The tooltip also shows the average and the biggest hour.</li>
+        <li><b>Typical move</b> is how far price got from the hour's open to its close, in either direction. A big range with a small move means choppy back-and-forth.</li>
+        <li><b>Up hours</b> above 50% (blue) closed higher more often than lower; below 50% (red) closed lower more often. Near 50% means no lean. A lean over a few months can easily be chance.</li>
+        <li><b>Activity</b> is Dukascopy's tick volume: one broker's activity, not the whole market's volume.</li>
+        <li><b>Your trades</b> adds up the dollar result of your closed trades by the hour you entered. Blue made money, red lost money.</li>
+        <li>The strip above the grid marks the Asia, London and New York sessions (the same windows the review page uses). Hours with no data are blank. Gold is closed from Friday evening to Sunday evening (New York time), with a daily break around 17:00 New York.</li>
+        <li>This describes the past. It shows when gold usually moves, not which way it will go next.</li>
+      </ul>
+    </section>
+  </main>
+  <div class="hmtip hidden" id="tip"></div>
+
+  <script src="/accounts.js"></script>
+  <script src="/heatmap.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "gold-replay",
+  "version": "1.0.0",
+  "description": "Free bar-replay backtester for XAUUSD",
+  "scripts": {
+    "fetch": "node fetch-data.mjs",
+    "start": "node --no-warnings server.mjs"
+  },
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "dukascopy-node": "^1.52.0",
+    "klinecharts": "^9.8.12"
+  },
+  "private": true
+}

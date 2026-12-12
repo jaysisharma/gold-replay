@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gold Replay</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="symbol"><span class="dot"></span>XAUUSD <span class="muted">· Dukascopy</span></div>
+    <div class="sep"></div>
+    <div class="tfs" id="tfs"></div>
+    <div class="sep"></div>
+    <button class="tb preset" id="btnPreset" title="Show only my strategy indicators (liquidity, key levels, order blocks, FVG, BOS/CHoCH, sessions, HTF bias)">★ Strategy</button>
+    <select class="tb" id="presetMenu" title="More indicator presets">
+      <option value="">▾</option>
+      <option value="all">Everything on</option>
+      <option value="clean">Clean chart (all off)</option>
+      <option value="save">Save current as My strategy</option>
+      <option value="reset">Reset My strategy to default</option>
+    </select>
+    <div class="sep"></div>
+    <button class="tb" id="btnInd" title="Turn each indicator on or off and change its settings">Indicators ▾ <span class="indcount" id="indCount"></span></button>
+    <div class="sep"></div>
+    <select id="tz" class="tb" title="Chart time zone">
+      <option value="Asia/Kathmandu">UTC+5:45 Kathmandu</option>
+      <option value="UTC">UTC</option>
+      <option value="Europe/London">London</option>
+      <option value="America/New_York">New York</option>
+    </select>
+    <div class="grow"></div>
+    <span class="save" id="saveStatus">Saved</span>
+    <button class="tb" id="btnPanel" title="Show or hide the trade panel">Trade panel</button>
+  </header>
+
+  <div class="indpanel hidden" id="indPanel">
+    <div class="indgroup">Smart money</div>
+    <div class="indrow">
+      <button class="tb toggle" id="btnLiq" title="Swing liquidity: BSL above swing highs, SSL below swing lows, EQH/EQL = equal highs/lows">Liquidity (BSL / SSL / EQH / EQL)</button>
+      <span class="obset" id="liqSet">
+        <label>Swing <input id="liqLen" type="number" min="2" max="100" step="1" title="Swing length (bars each side)" /></label>
+        <label>Show <input id="liqShow" type="number" min="1" max="20" step="1" title="Levels shown per side (untouched and swept)" /></label>
+      </span>
+    </div>
+    <div class="indrow">
+      <button class="tb toggle" id="btnKeyLv" title="Previous day/week high-low and Asia/London/NY session high-low (New York time)">Key levels (PDH/PDL, PWH/PWL, sessions)</button>
+    </div>
+    <div class="indrow">
+      <button class="tb toggle" id="btnOb" title="Order Blocks">Order Blocks</button>
+      <span class="obset" id="obSet">
+        <label>Swing <input id="obLen" type="number" min="2" max="200" step="1" title="Swing length" /></label>
+        <label>Show <input id="obShow" type="number" min="1" max="10" step="1" title="Zones shown per side" /></label>
+        <select id="obMode" class="tb" title="Which order blocks to show">
+          <option value="valid">Valid only</option>
+          <option value="live">Valid + mitigated</option>
+          <option value="all">+ broken</option>
+        </select>
+      </span>
+    </div>
+    <div class="indrow">
+      <button class="tb toggle" id="btnHtfOb" title="1h / 4h order blocks nearest to price, drawn on the chart you trade on">HTF order blocks</button>
+      <span class="obset" id="htfObSet">
+        <label class="ck"><input type="checkbox" data-htfob="1h" /> 1h</label>
+        <label class="ck"><input type="checkbox" data-htfob="4h" /> 4h</label>
+        <label>Show <input id="htfObShow" type="number" min="1" max="5" step="1" title="Zones shown per side, per timeframe" /></label>
+      </span>
+    </div>
+    <div class="indrow">
+      <button class="tb toggle" id="btnFvg" title="Fair value gaps">Fair value gaps (FVG)</button>
+      <span class="obset" id="fvgSet">
+        <label>Min pts <input id="fvgMin" type="number" min="0" step="0.1" title="Minimum gap size in points (0 = all)" /></label>
+        <label>Show <input id="fvgShow" type="number" min="1" max="20" step="1" title="Gaps shown per side" /></label>
+      </span>
+    </div>
+    <div class="indrow">
+      <button class="tb toggle" id="btnBos" title="BOS = break with the trend, CHoCH = first break against it (candle close beyond a swing)">BOS / CHoCH</button>
+      <span class="obset" id="bosSet">
+        <label>Swing <input id="bosLen" type="number" min="2" max="100" step="1" title="Swing length for structure" /></label>
+        <label>Show <input id="bosShow" type="number" min="1" max="30" step="1" title="Breaks shown" /></label>
+      </span>
+    </div>
+    <div class="indrow">
+      <button class="tb toggle" id="btnRange" title="Consolidation boxes, breakouts and failed breakouts (traps)">Ranges / failed breakouts</button>
+      <span class="obset" id="rangeSet">
+        <label>Candles <input id="rangeLen" type="number" min="5" max="200" step="1" title="Minimum candles in a range (also how long to watch a breakout)" /></label>
+        <label>Height <input id="rangeK" type="number" min="1" max="20" step="0.5" title="Maximum range height, in average candles" /></label>
+        <label>Show <input id="rangeShow" type="number" min="1" max="20" step="1" title="Boxes shown" /></label>
+      </span>
+    </div>
+
+    <div class="indgroup">Context</div>
+    <div class="indrow">
+      <button class="tb toggle" id="btnBias" title="Bullish / bearish / ranging from market structure, and premium / discount">Trend box (HTF bias)</button>
+      <span class="obset" id="biasSet">
+        <label class="ck"><input type="checkbox" data-biastf="15m" /> 15m</label>
+        <label class="ck"><input type="checkbox" data-biastf="1h" /> 1h</label>
+        <label class="ck"><input type="checkbox" data-biastf="4h" /> 4h</label>
+        <label class="ck"><input type="checkbox" data-biastf="1D" /> 1D</label>
+      </span>
+    </div>
+    <div class="indrow">
+      <button class="tb toggle" id="btnHtfC" title="Previous and current higher-timeframe candle on the right of the chart">Higher-timeframe candle (right side)</button>
+      <span class="obset">
+        <select id="htfTf" class="tb" title="Timeframe of the candles on the right">
+          <option value="15m">15m</option><option value="1h">1h</option><option value="4h">4h</option><option value="1D">1D</option>
+        </select>
+      </span>
+    </div>
+    <div class="indrow">
+      <button class="tb toggle" id="btnSess" title="Asia (20:00–00:00), London (02:00–05:00) and New York (07:00–10:00) kill zones, New York time">Session shading</button>
+    </div>
+
+    <div class="indgroup">Basic</div>
+    <div class="indrow"><button class="tb toggle" id="btnVol" title="Volume">Volume</button></div>
+    <div class="indrow"><button class="tb toggle" id="btnEma" title="EMA 50 / 200">EMA 50 / 200</button></div>
+    <div class="indrow"><button class="tb toggle" id="btnFibExt" title="Show fib retracement extension levels (1.618 – 4.236)">Fib retracement: extension levels</button></div>
+    <div class="indfoot muted">Hover a name for what it shows. ★ Strategy turns on just your strategy set.</div>
+  </div>
+
+  <div class="main">
+    <nav class="tools" id="tools">
+      <button data-tool="cursor" class="active" title="Cursor (Esc)"><svg viewBox="0 0 24 24"><path d="M6 3l12 9-5.5 1L16 20l-2.5 1-2.7-6.8L6 18z"/></svg></button>
+      <div class="tsep"></div>
+      <button data-tool="segment" title="Trend line"><svg viewBox="0 0 24 24"><path d="M4 19L20 5"/><circle cx="4" cy="19" r="1.8"/><circle cx="20" cy="5" r="1.8"/></svg></button>
+      <button data-tool="rayLine" title="Ray"><svg viewBox="0 0 24 24"><path d="M4 19L22 4"/><circle cx="4" cy="19" r="1.8"/><circle cx="12" cy="12.4" r="1.8"/></svg></button>
+      <button data-tool="straightLine" title="Extended line"><svg viewBox="0 0 24 24"><path d="M2 21L22 3"/><circle cx="9" cy="14.7" r="1.8"/><circle cx="15" cy="9.3" r="1.8"/></svg></button>
+      <button data-tool="horizontalStraightLine" title="Horizontal line"><svg viewBox="0 0 24 24"><path d="M2 12h20"/><circle cx="12" cy="12" r="1.8"/></svg></button>
+      <button data-tool="horizontalRayLine" title="Horizontal ray"><svg viewBox="0 0 24 24"><path d="M6 12h16"/><circle cx="6" cy="12" r="1.8"/></svg></button>
+      <button data-tool="verticalStraightLine" title="Vertical line"><svg viewBox="0 0 24 24"><path d="M12 2v20"/><circle cx="12" cy="12" r="1.8"/></svg></button>
+      <div class="tsep"></div>
+      <button data-tool="longPosition" title="Long position (L)"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="8" rx="1" stroke="#089981"/><rect x="4" y="12" width="16" height="7" rx="1" stroke="#f23645"/></svg></button>
+      <button data-tool="shortPosition" title="Short position (S)"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="7" rx="1" stroke="#f23645"/><rect x="4" y="12" width="16" height="8" rx="1" stroke="#089981"/></svg></button>
+      <button data-tool="zone" title="Rectangle / order block zone (R)"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="10" rx="1"/></svg></button>
+      <button data-tool="parallelStraightLine" title="Parallel channel"><svg viewBox="0 0 24 24"><path d="M3 16L17 4M7 20L21 8"/></svg></button>
+      <button data-tool="fibRetracement" title="Fib retracement"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 10h18M3 14h18M3 19h18"/></svg></button>
+      <button data-tool="fibExtension" title="Trend-based fib extension (3 clicks: start, end, pullback)"><svg viewBox="0 0 24 24"><path d="M3 20l6-12 4 6"/><path d="M14 4h8M14 9h8M14 14h8"/></svg></button>
+      <button data-tool="priceLine" title="Price label"><svg viewBox="0 0 24 24"><path d="M3 12h11"/><path d="M14 8h7v8h-7l-2-4z"/></svg></button>
+      <button data-tool="simpleAnnotation" title="Text note (T)"><svg viewBox="0 0 24 24"><path d="M5 5h14M12 5v14M9 19h6"/></svg></button>
+      <div class="tsep"></div>
+      <button id="btnMagnet" class="toggle" title="Magnet: snap to candle highs/lows"><svg viewBox="0 0 24 24"><path d="M6 4v8a6 6 0 0012 0V4h-4v8a2 2 0 01-4 0V4z"/></svg></button>
+      <button id="btnHide" class="toggle" title="Hide all drawings"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/></svg></button>
+      <button id="btnClearDrawings" title="Remove all drawings"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button>
+    </nav>
+
+    <div class="chartwrap">
+      <div id="chart"></div>
+      <div class="biasbox hidden" id="biasBox"></div>
+      <div class="toast" id="toast"></div>
+      <div class="loading" id="loading">Loading data…</div>
+    </div>
+
+    <aside class="panel" id="panel">
+      <section>
+        <div class="quote">
+          <div class="q sell"><span>SELL</span><b id="bid">—</b></div>
+          <div class="spread"><span id="spreadLbl">0.30</span></div>
+          <div class="q buy"><span>BUY</span><b id="ask">—</b></div>
+        </div>
+        <div class="fields acct">
+          <label>Account <a href="/terminal.html" class="acctlink" title="Open the MT5-style practice terminal: accounts, leverage, pending orders, prop rules">Terminal ↗</a><select id="acctPick"></select></label>
+          <label>Risk per trade (%)<input id="riskPct" type="number" step="0.25" min="0.01" max="100" /></label>
+          <label>Balance<b id="balNow">—</b></label>
+        </div>
+        <div class="fields">
+          <label>Stop loss (points)<input id="slPts" type="number" step="0.1" min="0.1" /></label>
+          <label>Take profit (points)<input id="tpPts" type="number" step="0.1" min="0" /></label>
+          <label>Spread (points)<input id="spread" type="number" step="0.05" min="0" /></label>
+        </div>
+        <div class="tradebtns">
+          <button class="sellbtn" id="btnSell">Sell</button>
+          <button class="buybtn" id="btnBuy">Buy</button>
+        </div>
+        <div class="hint" id="riskHint">TP 0 = no target.</div>
+      </section>
+
+      <section id="tagBox">
+        <div class="loghead"><h3 id="tagTitle">Tags for next trade</h3><button class="tb small hidden" id="tagDone">Done</button></div>
+        <div id="tags"></div>
+        <div class="tagadd">
+          <input id="tagNew" maxlength="24" placeholder="Add your own tag, press Enter" />
+          <textarea id="tagNote" rows="2" maxlength="300" placeholder="Note: why you took it (optional)"></textarea>
+        </div>
+      </section>
+
+      <section id="posBox" class="pos hidden">
+        <div class="posrow"><b id="posSide"></b><span id="posPnl"></span></div>
+        <div class="posrow muted"><span id="posInfo"></span></div>
+        <button class="tb" id="btnClose">Close at market</button>
+      </section>
+
+      <section>
+        <h3 id="statsTitle">Results</h3>
+        <div class="stats" id="stats"></div>
+      </section>
+
+      <section>
+        <div class="loghead"><h3>By tag</h3><button class="tb small hidden" id="btnShowAll">Show all</button></div>
+        <div class="bytag" id="byTag"></div>
+      </section>
+
+      <section class="grow-section">
+        <div class="loghead">
+          <h3>Trade log</h3>
+          <div>
+            <a class="tb small" href="/terminal.html" target="_blank" title="MT5-style practice terminal: accounts with leverage and prop-firm rules, pending orders, several positions">Terminal ↗</a>
+            <a class="tb small" href="/review.html" target="_blank" title="Open the trade review page: stats, equity curve, breakdowns, notes">Review ↗</a>
+            <a class="tb small" href="/heatmap.html" target="_blank" title="When gold usually moves: range by weekday and hour">Heat map ↗</a>
+            <button class="tb small" id="btnCsv">Export CSV</button>
+            <button class="tb small" id="btnClearLog">Clear</button>
+          </div>
+        </div>
+        <div class="log" id="log"></div>
+      </section>
+    </aside>
+  </div>
+
+  <footer class="replaybar">
+    <span class="badge" id="modeBadge">LATEST</span>
+    <button class="tb" id="btnLatest" title="Stop the replay and show the newest candle (your replay position is kept)">Back to latest</button>
+    <button class="tb" id="btnResume" title="Continue the replay where you left off">Resume replay</button>
+    <div class="sep"></div>
+    <button class="tb" id="btnPick" title="Click, scroll the chart to a candle, then double-click it to start the replay there (Esc to cancel)">⏵ Replay</button>
+    <span class="rlabel">or from</span>
+    <input type="datetime-local" id="startAt" />
+    <button class="tb" id="btnStart">Start here</button>
+    <div class="sep"></div>
+    <button class="tb icon" id="btnBack" title="Previous candle (Shift + ←)">⏮</button>
+    <button class="tb icon" id="btnPlay" title="Play / pause (Space)">▶</button>
+    <button class="tb icon" id="btnStep" title="Next candle (Shift + →)">⏭</button>
+    <select class="tb" id="speed" title="Speed">
+      <option value="1">1×</option>
+      <option value="2">2×</option>
+      <option value="3">3×</option>
+      <option value="5">5×</option>
+      <option value="10">10×</option>
+      <option value="20">20×</option>
+    </select>
+    <select class="tb" id="stepMode" title="How the replay moves">
+      <option value="candle">Whole candles</option>
+      <option value="minute">Minute by minute</option>
+    </select>
+    <div class="grow"></div>
+    <span class="rtime" id="rtime">—</span>
+    <button class="tb small" id="btnRefresh" title="Download the newest candles from Dukascopy">⟳ Update data</button>
+  </footer>
+
+  <script src="/vendor/klinecharts.js"></script>
+  <script src="/accounts.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

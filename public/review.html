@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Trade review · Gold Replay</title>
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/review.css" />
+</head>
+<body class="review">
+  <header class="topbar">
+    <div class="symbol"><span class="dot"></span>XAUUSD <span class="muted">· Trade review</span></div>
+    <div class="grow"></div>
+    <span class="save" id="status">Loading…</span>
+    <button class="tb" id="btnCsv">Export CSV</button>
+    <a class="tb" href="/heatmap.html">Heat map ↗</a>
+    <a class="tb" href="/">← Back to chart</a>
+  </header>
+
+  <main class="rv">
+    <section class="filters" id="filters">
+      <label>Account <select id="fAcct"><option value="">All accounts</option></select></label>
+      <label>From <input type="date" id="fFrom" /></label>
+      <label>To <input type="date" id="fTo" /></label>
+      <label>Side
+        <select id="fSide"><option value="">Both</option><option value="buy">Long</option><option value="sell">Short</option></select>
+      </label>
+      <label>Session
+        <select id="fSession"><option value="">All</option><option>Asia session</option><option>London session</option><option>NY session</option><option>Off-session</option></select>
+      </label>
+      <label>Result
+        <select id="fResult"><option value="">All</option><option value="win">Wins</option><option value="loss">Losses</option></select>
+      </label>
+      <label>Timeframe <select id="fTf"><option value="">All</option></select></label>
+      <div class="tagfilter"><span>Tags (all must match)</span><div id="fTags"></div></div>
+      <button class="tb small" id="btnReset">Reset filters</button>
+    </section>
+
+    <section class="cards" id="cards"></section>
+
+    <section class="panel2">
+      <div class="phead"><h3>Equity curve (R)</h3><span class="muted" id="ddLabel"></span></div>
+      <div id="equity" class="equity"></div>
+    </section>
+
+    <section class="grid2">
+      <div class="panel2"><h3>By tag</h3><div id="byTag"></div></div>
+      <div class="panel2"><h3>By session</h3><div id="bySession"></div></div>
+      <div class="panel2"><h3>By weekday (New York)</h3><div id="byDay"></div></div>
+      <div class="panel2"><h3>By side and exit</h3><div id="bySide"></div></div>
+    </section>
+
+    <section class="panel2">
+      <div class="phead"><h3>Trades</h3><span class="muted">Click a note to edit it · click a tag to add or remove it · "Chart" replays to one hour after the trade</span></div>
+      <div class="tablewrap"><table class="trades" id="trades"></table></div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+  <script src="/accounts.js"></script>
+  <script src="/review.js"></script>
+</body>
+</html>
