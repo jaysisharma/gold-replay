@@ -329,7 +329,7 @@
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const head = 'id,side,timeframe,session,entry_time,entry,stop,target,exit_time,exit,reason,points,R,lots,risk_usd,pnl_usd,best_pts,worst_pts,minutes,news,tags,note';
     const iso = (ms) => (ms ? new Date(ms).toISOString() : '');
-    const lines = list.map((t) => [t.id, t.side, t.tf, q(t.session), iso(t.entryTime), t.entry, t.sl, t.tp ?? '', iso(t.exitTime), t.exit,
+    const lines = list.map((t) => [t.id, t.side, t.tf, q(t.session), iso(t.entryTime), t.entry, t.sl0 ?? t.sl, t.tp ?? '', iso(t.exitTime), t.exit,
       q(t.reason), t.pts, t.r, t.lots ?? '', t.riskUsd ?? '', t.pnlUsd ?? '', t.mfe ?? '', t.mae ?? '', t.durationMin ?? '',
       q([...t.news.before, ...t.news.during].map((e) => GRNews.short(e)).join('; ')), q((t.tags || []).join('; ')), q(t.note)].join(','));
     const a = document.createElement('a');

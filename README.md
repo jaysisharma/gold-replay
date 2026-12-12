@@ -252,6 +252,12 @@ It runs on the same data, database and accounts as the chart page:
   price alone). The panel fills in as you drag, and nothing is placed until you press Buy / Sell /
   Place / Modify. With the panel closed, dragging an SL, TP or pending-order line changes it straight
   away. Esc cancels a drag.
+- **R stays fixed when you trail the stop.** The stop a position has when it opens (or the first one
+  you add) sets its risk, 1R. Moving the stop later (to breakeven, or trailing it) never changes that,
+  so a stop hit in profit counts as a win in R: enter at 3800 with the stop at 3790 (1R = 10 points),
+  trail it to 3815, get stopped out → +1.5R. History shows the first stop → last stop, an **R**
+  column and the total R; a stop that was moved closes as **Trailing stop**. The chart lines and the
+  modify panel show R against the first stop too ("Locked in +0.50R").
 - **Money.** 1 lot = 100 oz, so a $1 move = $100 per lot. Margin = lots × 100 × price ÷ leverage
   (1 lot at 1:30 near $3,800 ≈ $12,700). The bottom bar shows balance, equity, margin, free margin
   and margin level. Positions are stopped out at a 50% margin level.

@@ -235,6 +235,18 @@
     if (tp != null && (side === 'buy' ? tp <= ref : tp >= ref)) return `Take profit must be ${side === 'buy' ? 'above' : 'below'} ${fmtP(ref)}.`;
     return null;
   }
+  // The first stop on a filled position fixes its risk (1R). Moving the stop later
+  // (trailing, breakeven) never changes it, so R always measures against the original risk.
+  function lockRisk(t, sl) {
+    if (t.slPts != null || sl == null || t.entry == null) return;
+    t.slPts = round2(Math.abs(t.entry - sl));
+    t.sl0 = round2(sl);
+    t.riskUsd = round2(t.slPts * t.lots * CONTRACT);
+  }
+  // R of a price for an open position, measured against the risk at the first stop.
+  const rAt = (t, p) => (t.slPts ? (t.side === 'buy' ? p - t.entry : t.entry - p) / t.slPts : null);
+  const fmtR = (r) => (r == null ? '' : `${r > 0 ? '+' : ''}${r.toFixed(2)}R`);
+  const firstSl = (t) => t.sl0 ?? (t.slPts != null && t.entry != null ? round2(t.side === 'buy' ? t.entry - t.slPts : t.entry + t.slPts) : null);
   function baseTrade(side, lots, sl, tp) {
     const t = nowT();
     return {
@@ -263,7 +275,8 @@
     const free = equity() - marginUsed();
     if (need > free) return toast(`Not enough money: needs ${usd(need)} margin, free margin is ${usd(free)}.`, 4000), false;
     const t = baseTrade(side, lots, sl, tp);
-    Object.assign(t, { status: 'open', orderType: 'market', entry: price, slPts: sl != null ? round2(Math.abs(price - sl)) : null });
+    Object.assign(t, { status: 'open', orderType: 'market', entry: price });
+    lockRisk(t, sl);
     trades.push(t);
     log(`#${String(t.id).slice(-7)} ${side} ${lots.toFixed(2)} XAUUSD at ${fmtP(price)}${sl != null ? ` sl ${fmtP(sl)}` : ''}${tp != null ? ` tp ${fmtP(tp)}` : ''}`);
     save();
@@ -298,6 +311,7 @@
     t.commission = round2((Number(acct.commission) || 0) * t.lots);
     t.pnlUsd = round2(t.pts * t.lots * CONTRACT - t.commission);
     t.r = t.slPts ? round2(t.pts / t.slPts) : null;
+    if (reason === 'Stop loss' && t.sl0 != null && Math.abs(t.sl - t.sl0) > 0.005) t.reason = reason = 'Trailing stop';
     t.durationMin = Math.round((time - t.entryTime) / MIN);
     log(`#${String(t.id).slice(-7)} ${reason.toLowerCase()}: ${t.side} ${t.lots.toFixed(2)} closed at ${fmtP(t.exit)}, ${usd(t.pnlUsd, true)}`);
   }
@@ -310,9 +324,11 @@
       closeTrade(t, closePrice(t), nowT(), reason);
     } else {
       const part = { ...t, id: newId(), parent: t.id, lots, tags: [...(t.tags || [])] };
+      if (t.slPts != null) part.riskUsd = round2(t.slPts * lots * CONTRACT);
       trades.push(part);
       closeTrade(part, closePrice(t), nowT(), 'Partial close');
       t.lots = round2(t.lots - lots);
+      if (t.slPts != null) t.riskUsd = round2(t.slPts * t.lots * CONTRACT);
     }
     save();
     afterClose();
@@ -330,7 +346,8 @@
     t.entryTime = time;
     t.filledTime = time;
     t.session = sessionOf(time);
-    t.slPts = t.sl != null ? round2(Math.abs(t.entry - t.sl)) : null;
+    t.slPts = null;
+    lockRisk(t, t.sl);
     log(`#${String(t.id).slice(-7)} ${ORDER_NAMES[t.orderType].toLowerCase()} filled: ${t.side} ${t.lots.toFixed(2)} at ${fmtP(t.entry)}`);
   }
 
@@ -441,7 +458,10 @@
       if (t.placedTime > T) { del.add(t.id); continue; }
       if (t.parent && t.exitTime > T) {
         const parent = trades.find((x) => x.id === t.parent);
-        if (parent) parent.lots = round2(parent.lots + t.lots);
+        if (parent) {
+          parent.lots = round2(parent.lots + t.lots);
+          if (parent.slPts != null) parent.riskUsd = round2(parent.slPts * parent.lots * CONTRACT);
+        }
         del.add(t.id);
       }
     }
@@ -454,7 +474,7 @@
         Object.assign(t, { status: 'open', exit: null, exitTime: null, reason: null, pts: null, r: null, pnlUsd: null, commission: null, durationMin: null });
       }
       if (t.status === 'open' && t.filledTime && t.filledTime > T) {
-        Object.assign(t, { status: 'pending', entry: null, entryTime: t.placedTime, filledTime: null, slPts: null, mfe: 0, mae: 0 });
+        Object.assign(t, { status: 'pending', entry: null, entryTime: t.placedTime, filledTime: null, slPts: null, sl0: null, riskUsd: null, mfe: 0, mae: 0 });
       }
     }
     if (del.size) trades = trades.filter((t) => !del.has(t.id));
@@ -522,9 +542,10 @@
     const editing = dlg && dlg.t; // its stop, target and price are drawn by the preview below
     for (const t of positions()) {
       const pl = floating(t);
-      line(t.entry, t.side === 'buy' ? '#2962ff' : '#e0485a', `#${String(t.id).slice(-5)} ${t.side.toUpperCase()} ${t.lots.toFixed(2)}  ${usd(pl, true)}`);
+      const rNow = rAt(t, closePrice(t));
+      line(t.entry, t.side === 'buy' ? '#2962ff' : '#e0485a', `#${String(t.id).slice(-5)} ${t.side.toUpperCase()} ${t.lots.toFixed(2)}  ${usd(pl, true)}${rNow != null ? `  ${fmtR(rNow)}` : ''}`);
       if (t === editing) continue;
-      const at = (p) => usd((t.side === 'buy' ? p - t.entry : t.entry - p) * t.lots * CONTRACT, true);
+      const at = (p) => `${usd((t.side === 'buy' ? p - t.entry : t.entry - p) * t.lots * CONTRACT, true)}${t.slPts ? `  ${fmtR(rAt(t, p))}` : ''}`;
       const sl = lv(t, 'sl'), tp = lv(t, 'tp');
       if (sl != null) line(sl, '#f23645', `SL ${fmtP(sl)}  ${at(sl)}`, true);
       if (tp != null) line(tp, '#089981', `TP ${fmtP(tp)}  ${at(tp)}`, true);
@@ -559,6 +580,13 @@
       line(entry, side === 'buy' ? 'rgba(41,98,255,.75)' : 'rgba(224,72,90,.75)', `NEW ${side.toUpperCase()} ${lots.toFixed(2)} @ market  ⇕ drag for SL/TP`, true);
     }
     if (!(entry > 0)) return;
+    if (t && t.status === 'open' && t.slPts) {
+      // Risk was fixed by the first stop: show the stop and target in R of that risk.
+      const m = (p) => usd((side === 'buy' ? p - entry : entry - p) * t.lots * CONTRACT, true);
+      if (lvls.sl != null) line(lvls.sl, '#f23645', `SL ${fmtP(lvls.sl)}  ${m(lvls.sl)}  ${fmtR(rAt(t, lvls.sl))}  ⇕`, true);
+      if (lvls.tp != null) line(lvls.tp, '#089981', `TP ${fmtP(lvls.tp)}  ${m(lvls.tp)}  ${fmtR(rAt(t, lvls.tp))}  ⇕`, true);
+      return;
+    }
     const money = (p) => (side === 'buy' ? p - entry : entry - p) * lots * CONTRACT;
     const risk = lvls.sl != null ? -money(lvls.sl) : null;
     if (lvls.sl != null) line(lvls.sl, '#f23645', `SL ${fmtP(lvls.sl)}  ${usd(money(lvls.sl), true)} (${((-money(lvls.sl) / balance()) * 100).toFixed(2)}%)  ⇕`, true);
@@ -1088,7 +1116,7 @@
       return `<tr>
         <td>XAUUSD</td><td>${String(t.id).slice(-7)}</td><td>${fmtTime(t.entryTime, false)}</td>
         <td class="${t.side === 'buy' ? 'up' : 'down'}">${t.side}</td><td class="num">${t.lots.toFixed(2)}</td>
-        <td class="num">${fmtP(t.entry)}</td><td class="num">${fmtP(t.sl)}</td><td class="num">${fmtP(t.tp)}</td>
+        <td class="num">${fmtP(t.entry)}</td><td class="num">${slCell(t)}</td><td class="num">${fmtP(t.tp)}</td>
         <td class="num">${fmtP(closePrice(t))}</td><td class="num ${cls(pl)}">${usd(pl, true)}</td>
         <td><div class="act"><button data-mod="${t.id}" title="Modify or partly close">✎</button><button data-close="${t.id}" title="Close at market">✕</button></div></td>
       </tr>`;
@@ -1107,26 +1135,35 @@
       </tbody></table>`;
   }
 
+  // Stop column: the first stop (which sets 1R) and, if it was moved, where it ended.
+  function slCell(t) {
+    const f = firstSl(t);
+    if (f == null || t.sl == null || Math.abs(f - t.sl) < 0.005) return fmtP(t.sl ?? f);
+    return `<span class="muted" title="First stop (sets 1R)">${fmtP(f)}</span> → <span title="Last stop (trailed)">${fmtP(t.sl)}</span>`;
+  }
   function renderHistory() {
     const done = closedOf().sort((a, b) => b.exitTime - a.exitTime);
     if (!done.length) { $('#tab-history').innerHTML = '<div class="empty">No closed trades on this account yet.</div>'; return; }
     const sum = (f) => done.reduce((s, t) => s + (f(t) || 0), 0);
     const profit = sum((t) => t.pnlUsd), comm = sum((t) => t.commission);
     const wins = done.filter((t) => (t.pnlUsd || 0) > 0).length;
+    const withR = done.filter((t) => t.r != null);
+    const totR = round2(withR.reduce((s, t) => s + t.r, 0));
     const rows = done.slice(0, 300).map((t) => `<tr>
       <td>${fmtTime(t.entryTime, false)}</td><td>${String(t.id).slice(-7)}</td>
       <td class="${t.side === 'buy' ? 'up' : 'down'}">${t.side}${t.orderType && t.orderType !== 'market' ? ` <span class="muted">(${ORDER_NAMES[t.orderType].toLowerCase()})</span>` : ''}</td>
       <td class="num">${t.lots != null ? t.lots.toFixed(2) : '—'}</td><td class="num">${fmtP(t.entry)}</td>
-      <td class="num">${fmtP(t.sl)}</td><td class="num">${fmtP(t.tp)}</td>
+      <td class="num">${slCell(t)}</td><td class="num">${fmtP(t.tp)}</td>
       <td>${fmtTime(t.exitTime, false)}</td><td class="num">${fmtP(t.exit)}</td>
       <td class="num">${t.commission ? usd(-t.commission) : '0.00'}</td>
       <td class="num ${cls(t.pnlUsd || 0)}">${t.pnlUsd != null ? usd(t.pnlUsd, true) : '—'}</td>
+      <td class="num ${cls(t.r || 0)}" title="${t.slPts ? `Profit ÷ risk at the first stop (${fmtP(firstSl(t))}, ${t.slPts} pts${t.riskUsd != null ? `, ${usd(t.riskUsd)}` : ''})` : 'No stop loss, so no R'}">${t.r != null ? `${t.r > 0 ? '+' : ''}${t.r.toFixed(2)}R` : '—'}</td>
       <td class="muted">${esc(t.reason || '')}${isTerm(t) ? '' : ' · chart page'}</td>
     </tr>`).join('');
     $('#tab-history').innerHTML = `<table class="tt">
-      <thead><tr><th>Open time</th><th>Ticket</th><th>Type</th><th class="num">Volume</th><th class="num">Price</th><th class="num">S / L</th><th class="num">T / P</th><th>Close time</th><th class="num">Price</th><th class="num">Commission</th><th class="num">Profit</th><th>Reason</th></tr></thead>
+      <thead><tr><th>Open time</th><th>Ticket</th><th>Type</th><th class="num">Volume</th><th class="num">Price</th><th class="num">S / L</th><th class="num">T / P</th><th>Close time</th><th class="num">Price</th><th class="num">Commission</th><th class="num">Profit</th><th class="num">R</th><th>Reason</th></tr></thead>
       <tbody>${rows}
-      <tr class="total"><td colspan="9">Deposit ${usd(acct.start)} · ${done.length} trades · ${wins} wins (${Math.round((wins / done.length) * 100)}%)</td><td class="num">${comm ? usd(-comm) : '0.00'}</td><td class="num ${cls(profit)}">${usd(profit, true)}</td><td>Balance ${usd(balance())}</td></tr>
+      <tr class="total"><td colspan="9">Deposit ${usd(acct.start)} · ${done.length} trades · ${wins} wins (${Math.round((wins / done.length) * 100)}%)</td><td class="num">${comm ? usd(-comm) : '0.00'}</td><td class="num ${cls(profit)}">${usd(profit, true)}</td><td class="num ${cls(totR)}">${withR.length ? `${totR > 0 ? '+' : ''}${totR.toFixed(2)}R` : '—'}</td><td>Balance ${usd(balance())}</td></tr>
       </tbody></table>`;
   }
 
@@ -1287,11 +1324,17 @@
     const kv = (k, v, c) => `<dt>${k}</dt><dd class="${c || ''}">${v}</dd>`;
     const out = [kv('Margin', usd(A.marginFor(lots, entry, acct.lev)))];
     let risk = null;
-    if (sl != null) {
+    if (t && t.status === 'open' && t.slPts) {
+      // Open position: 1R is the risk at the first stop; a moved stop locks in (or limits) R.
+      const m = (p) => (side === 'buy' ? p - entry : entry - p) * t.lots * CONTRACT;
+      out.push(kv('1R', `${usd(t.slPts * t.lots * CONTRACT)} <small>first stop ${fmtP(firstSl(t))}</small>`));
+      if (sl != null) { const v = m(sl); out.push(kv(v >= 0 ? 'Locked in' : 'At stop', `${usd(v, true)} <small>${fmtR(rAt(t, sl))}</small>`, v >= 0 ? 'up' : 'down')); }
+      if (tp != null) out.push(kv('At target', `${usd(m(tp), true)} <small>${fmtR(rAt(t, tp))}</small>`, 'up'));
+    } else if (sl != null) {
       risk = (side === 'buy' ? entry - sl : sl - entry) * lots * CONTRACT;
       out.push(kv('Risk', `${usd(risk)} <small>${((risk / balance()) * 100).toFixed(2)}%</small>`, 'down'));
     } else if (!t || t.status !== 'open') out.push(kv('Risk', 'no stop', 'muted'));
-    if (tp != null) {
+    if (tp != null && !(t && t.status === 'open' && t.slPts)) {
       const rew = (side === 'buy' ? tp - entry : entry - tp) * lots * CONTRACT;
       out.push(kv('Reward', usd(rew), 'up'));
       if (risk > 0) out.push(kv('R:R', `1 : ${(rew / risk).toFixed(2)}`));
@@ -1362,7 +1405,7 @@
     } else {
       const se = validStops(t.side, t.side === 'buy' ? bid() : ask(), sl, tp);
       if (se) return se;
-      if (t.slPts == null && sl != null) t.slPts = round2(Math.abs(t.entry - sl));
+      lockRisk(t, sl);
     }
     t.sl = sl; t.tp = tp;
     log(`#${String(t.id).slice(-7)} modified: sl ${fmtP(sl)} tp ${fmtP(tp)}${t.status === 'pending' ? ` price ${fmtP(t.orderPrice)}` : ''}`);
